@@ -657,6 +657,75 @@ html[data-reader].dark .lockfile-vis {
   color: var(--lv-strong);
 }
 
+.lockfile-install .li-replay {
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--lv-tab-on-border);
+  border-radius: var(--lv-tab-radius);
+  color: var(--lv-strong);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.lockfile-install .li-replay:focus-visible {
+  outline: 2px solid var(--lv-alert);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lockfile-install .li-replay {
+    display: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .lockfile-install .li-replay:hover {
+    background: var(--lv-tab-on-bg);
+  }
+}
+
+.lockfile-install .li-status {
+  display: grid;
+}
+.lockfile-install .li-status > span {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.lockfile-install[data-phase='before'] [data-at='before'],
+.lockfile-install[data-phase='upgrade'] [data-at='upgrade'],
+.lockfile-install[data-phase='warning'] [data-at='warning'],
+.lockfile-install[data-phase='passed'] [data-at='passed'] {
+  visibility: visible;
+}
+
+.lockfile-install:not([data-phase='before']) .li-original {
+  color: var(--lv-muted);
+  text-decoration: line-through;
+}
+.lockfile-install .li-pin {
+  padding: 0 0.35em;
+  border-radius: var(--lv-tag-radius);
+}
+.lockfile-install:is([data-phase='warning'], [data-phase='passed']) .li-pin {
+  color: var(--lv-danger);
+  background: color-mix(in srgb, var(--lv-danger) 12%, transparent);
+}
+.lockfile-install[data-phase='before'] .li-upgrade,
+.lockfile-install:is([data-phase='before'], [data-phase='upgrade']) .li-warning {
+  visibility: hidden;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lockfile-install .li-upgrade,
+  .lockfile-install .li-warning {
+    transition: opacity 220ms var(--lv-ease-out), transform 220ms var(--lv-ease-out);
+  }
+  .lockfile-install[data-phase='before'] .li-upgrade {
+    transform: translateX(-0.35em);
+  }
+  .lockfile-install .li-locked ~ .li-locked .li-warning {
+    transition-delay: 75ms;
+  }
+}
+
 .lockfile-vis .lv-tree {
   margin: 0;
   padding: 0.875rem 1rem;
