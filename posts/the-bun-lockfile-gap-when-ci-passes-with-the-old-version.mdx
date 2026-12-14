@@ -1,0 +1,47 @@
+---
+title: 'The Bun Lockfile Gap: When CI Passes With the Old Version'
+publishedAt: '2026-12-14T12:00:00Z'
+summary: 'I updated a formatter and both apps passed CI. Then I realized they were still installing the old version.'
+tags: ['bun', 'dependencies', 'tooling', 'ci']
+---
+
+When I run a frozen install in CI, I expect to get the exact versions in the lockfile. I also expect CI to fail if I bump a dependency and forget to update the lockfile (which I've done more than once).
+
+Recently, I updated a formatter that two of our apps use. Both builds passed, so I figured the upgrade worked. When I checked what `bun ci` had installed, though, both apps were still on the old version.
+
+Both apps depend on a local package (`file:../shared`), which in turn depends on the formatter. So I bumped the version in `shared/package.json`. What I forgot to do was run `bun install` in each app to update its own `bun.lock`.
+
+<LockfileInstall />
+
+I used to forget this step with Yarn, too. CI would fail, I'd run `yarn install` in each app, and I'd add the updated lockfiles to the PR. When I tried the same change with pnpm 12.25.1, `pnpm install --frozen-lockfile` failed as well.
+
+With Bun 1.4.5, `bun ci` (the equivalent of `bun install --frozen-lockfile`) printed a warning, installed the old formatter, and carried on. If that upgrade had been a security fix, both apps could have shipped the vulnerable version.
+
+Bun's maintainers decided to keep this behavior when `file:` points to a local directory.
+
+<figure className="img-center">
+  <Image
+    alt="GitHub comment on Jarred Sumner’s behalf explaining that a plain install updates the lockfile and a frozen install warns and installs the locked versions."
+    src="/static/images/the-bun-lockfile-gap-when-ci-passes-with-the-old-version/comment-only-3ebe4e65.png"
+    width={1696}
+    height={454}
+  />
+  <figcaption>
+    <a href="https://github.com/oven-sh/bun/pull/42030#issuecomment-6181710979">
+      Original comment
+    </a>
+  </figcaption>
+</figure>
+
+I'd see a failed check right on the PR, but to see that warning I'd have to go through the logs of a passing build.
+
+## A workaround for catching stale lockfiles in CI
+
+I still want CI to catch this before my changes land on `main`. One workaround is to run these two commands in each app's directory before `bun ci`.
+
+```sh
+bun install --lockfile-only --ignore-scripts
+git diff --exit-code -- bun.lock
+```
+
+If Bun changes the lockfile, Git prints the diff and the job fails. To fix it, run `bun install` in that app and commit the updated `bun.lock` with the upgrade.
