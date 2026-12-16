@@ -23,17 +23,16 @@ const SandpackEditor = lazy(
 export default function SandpackReact(props: SandpackEditorProps) {
   const { height = 400 } = props;
   const containerRef = useRef<HTMLDivElement>(null);
-  const [shouldLoad, setShouldLoad] = useState(false);
+  // No IntersectionObserver (or a stale engine): load rather than never
+  // render the editor at all. This only ever renders in the browser
+  // (`client:only`), so the check can run during the first render.
+  const [shouldLoad, setShouldLoad] = useState(
+    () => typeof IntersectionObserver === 'undefined',
+  );
 
   useEffect(() => {
     const node = containerRef.current;
-    if (!node) return;
-    // No IntersectionObserver (or a stale engine): load rather than never
-    // render the editor at all.
-    if (typeof IntersectionObserver === 'undefined') {
-      setShouldLoad(true);
-      return;
-    }
+    if (!node || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {

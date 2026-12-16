@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import cloudflare from '@astrojs/cloudflare';
+import { unified } from '@astrojs/markdown-remark';
 import mdx from '@astrojs/mdx';
 import react from '@astrojs/react';
 import sitemap from '@astrojs/sitemap';
@@ -342,16 +343,21 @@ export default defineConfig({
     // verbatim from the Next.js utils/mdx.ts) — disable the built-in and
     // run the full custom rehype chain instead.
     syntaxHighlight: false,
-    // The Next.js pipeline (utils/mdx.ts) ran no remark plugins, so GFM
-    // extensions (bare-URL autolinking, tables, strikethrough) and SmartyPants
-    // curly-quote/dash substitution were both OFF. Astro enables both by
-    // default; leaving them on silently rewrites every already-published
-    // post's rendered output (straight → curly quotes, etc.). Pin them off to
-    // keep 1:1 parity with the old rendered HTML.
-    gfm: false,
-    smartypants: false,
-    remarkPlugins: [remarkPreserveCodeMeta],
-    rehypePlugins,
+    // Sätteri is Astro's default Markdown processor, and since @astrojs/mdx 8
+    // it compiles .mdx files too. It can't run remark/rehype plugins, so pin
+    // the remark/rehype pipeline the custom chain above is written for.
+    processor: unified({
+      // The Next.js pipeline (utils/mdx.ts) ran no remark plugins, so GFM
+      // extensions (bare-URL autolinking, tables, strikethrough) and
+      // SmartyPants curly-quote/dash substitution were both OFF. Astro
+      // enables both by default; leaving them on silently rewrites every
+      // already-published post's rendered output (straight → curly quotes,
+      // etc.). Pin them off to keep 1:1 parity with the old rendered HTML.
+      gfm: false,
+      smartypants: false,
+      remarkPlugins: [remarkPreserveCodeMeta],
+      rehypePlugins,
+    }),
   },
   vite: {
     plugins: [tailwindcss()],
