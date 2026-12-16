@@ -2257,6 +2257,7 @@ html:not([data-reader]) .mermaid-diagram {
 /* <LockfileVisibility /> on cream paper: square corners, the skin's ink
  * border and offset shadow, a "$ cat source"-style head bar, and the active
  * tab in the titlebar orange. Structure and motion live in app.css. */
+html:not([data-reader]) .fragment-demo,
 html:not([data-reader]) .lockfile-vis {
   --lv-surface: #fbf6e9;
   --lv-head-bg: #f4ecd8;

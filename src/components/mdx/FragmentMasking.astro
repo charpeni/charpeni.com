@@ -1,0 +1,133 @@
+---
+const picture = '/static/images/nicolas_charpentier.jpeg';
+const user = { name: 'Nicolas C.', avatarUrl: '/me.jpg', initials: 'NC' };
+const fields = Object.entries(user);
+const levels = [
+  { reader: 'GetUser', fragment: null, spread: 'UserCardUser' },
+  { reader: 'UserCard', fragment: 'UserCardUser', spread: 'UserAvatarUser' },
+  { reader: 'UserAvatar', fragment: 'UserAvatarUser', spread: null },
+];
+---
+
+<figure
+  id="fragment-tree"
+  class="fragment-demo fm-tree not-prose"
+  aria-label="Follow the fields in GetUser through both fragments"
+>
+  <form>
+    <div class="fm-toolbar">
+      <label>
+        <input class="sr-only" type="checkbox" role="switch" name="mask" />
+        <span class="fm-switch" aria-hidden="true"></span>
+        Fragment masking
+        <span aria-hidden="true" class="fm-off">Off</span>
+        <span aria-hidden="true" class="fm-on">On</span>
+      </label>
+      <button type="reset">↺ Reset</button>
+      <div class="fm-rule">
+        <span class="fm-off">You can read fields from child fragments.</span>
+        <span class="fm-on">You can only read fields on your list.</span>
+      </div>
+    </div>
+
+    <div class="fm-response">
+      <strong>Server response</strong>
+      <div>
+        {fields.map(([name, value]) => (
+          <span data-field={name}>{name}<span class="fm-response-value">: "{value}"</span></span>
+        ))}
+      </div>
+    </div>
+
+    <div class="fm-graph">
+      <div class="fm-headings">
+        <strong>Query &amp; fragments</strong>
+        <strong>Readable fields</strong>
+      </div>
+      {levels.map(({ reader, fragment, spread }) => (
+        <div class="fm-level" data-reader-name={reader}>
+          <div class="fm-selection">
+            {fragment ? (
+              <div>
+                <span class="fm-keyword">fragment</span> <b>{fragment}</b> <span class="fm-type">on User {'{'}</span>
+              </div>
+            ) : (
+              <>
+                <div><span class="fm-keyword">query</span> <b>{reader}</b><span class="fm-type">($id: ID!) {'{'}</span></div>
+                <div class="fm-indent">user(id: $id) {'{'}</div>
+              </>
+            )}
+            {reader === 'UserCard' && (
+              <>
+                <div class="fm-indent">name</div>
+                <div class="fm-indent fm-add">avatarUrl</div>
+              </>
+            )}
+            <div class:list={{ 'fm-branch': spread }}>
+              {spread ? (
+                <div class="fm-indent fm-spread"><b>...{spread}</b></div>
+              ) : (
+                <div class="fm-indent">
+                  <span class="fm-photo">avatarUrl</span>
+                  <span class="fm-use-initials">initials</span>
+                </div>
+              )}
+              {!fragment && <div class="fm-indent">{'}'}</div>}
+              <div>{'}'}</div>
+            </div>
+          </div>
+
+          <div class="fm-reads">
+            <strong>{fragment ? `<${reader} />` : 'data.user'}</strong>
+            <ul>
+              {fields.map(([name, value]) => (
+                <li
+                  data-field={name}
+                  class:list={{
+                    'fm-via': !fragment || (reader === 'UserCard' && name === 'initials'),
+                    'fm-link-field': reader === 'UserCard' && name === 'avatarUrl',
+                  }}
+                >
+                  <span class="fm-key">{name}</span>
+                  <span class="fm-value">"{value}"</span>
+                  <span class="fm-shield">masked</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <div class="fm-example">
+      <fieldset>
+        <legend>Change the fragments</legend>
+        <label>
+          <input type="checkbox" name="initials" />
+          <span>Use <b>initials</b> in UserAvatarUser</span>
+        </label>
+        <label>
+          <input type="checkbox" name="select" />
+          <span>Add <b>avatarUrl</b> to UserCardUser</span>
+        </label>
+      </fieldset>
+      <div class="fm-preview">
+        <img width="52" height="52" src={picture} alt="" />
+        <span class="fm-initials" aria-hidden="true">{user.initials}</span>
+        <div>
+          <strong>{user.name}</strong>
+          <a class="fm-readable" href={picture} target="_blank" rel="noopener noreferrer">
+            View photo <span aria-hidden="true">↗</span>
+          </a>
+          <span class="fm-missing">View photo<span class="sr-only"> unavailable</span></span>
+        </div>
+      </div>
+    </div>
+  </form>
+  <figcaption aria-live="polite" aria-atomic="true">
+    <span class="fm-borrowed">Only UserAvatar asks for avatarUrl. The card and the query can read it through the fragment spreads.</span>
+    <span class="fm-hidden">The server still sends avatarUrl. Only UserAvatar can read it, so the photo works but the link doesn’t.</span>
+    <span class="fm-dropped">Neither list includes avatarUrl. The server leaves it out, even with masking off.</span>
+    <span class="fm-owned">UserCard has avatarUrl on its own list. The link works even when UserAvatar only asks for initials.</span>
+  </figcaption>
+</figure>

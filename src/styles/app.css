@@ -9,6 +9,7 @@
 @import './shiki.css';
 @import './retro.css';
 @import './gradientAnimation.css';
+@import './fragmentDemos.css';
 
 /* ---------------------------------------------------------------------------
  * Mode gates (Astro rewrite): the terminal desktop is the server-rendered
@@ -536,6 +537,7 @@ html[data-reader].dark .mermaid-diagram {
  * radio, read with :has(). Light reader skin here, dark below; the retro skin
  * only swaps the tokens, in retro.css.
  * ------------------------------------------------------------------------- */
+.fragment-demo,
 .lockfile-vis {
   --lv-surface: #f9fafb;
   --lv-head-bg: transparent;
@@ -574,6 +576,7 @@ html[data-reader].dark .mermaid-diagram {
   color: var(--lv-ink);
   overflow: hidden;
 }
+html[data-reader].dark .fragment-demo,
 html[data-reader].dark .lockfile-vis {
   --lv-surface: #0b0f19;
   --lv-border: #1f2937;
