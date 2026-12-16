@@ -1,0 +1,37 @@
+---
+// Replay the two cache writes in order. Counts exclude mounting and the initial query.
+const steps = [
+  { action: 'Initial result', story: 'Quick Search', subtask: 'Add a keyboard shortcut', parentRenders: 0, breadcrumbRenders: 0 },
+  { action: 'Rename Story', story: 'Search everywhere', subtask: 'Add a keyboard shortcut', parentRenders: 0, breadcrumbRenders: 1 },
+  { action: 'Rename subtask', story: 'Search everywhere', subtask: 'Add a shortcut', parentRenders: 1, breadcrumbRenders: 1 },
+];
+---
+
+<figure class="fragment-demo fm-renders not-prose" aria-label="Replay a breadcrumb update">
+  <fieldset>
+    <legend class="sr-only">Step through the cache writes</legend>
+    {steps.map(({ action }, i) => (
+      <label>
+        <input type="radio" name="breadcrumb-step" value={i} checked={i === 0} class="sr-only" />
+        {action}
+      </label>
+    ))}
+  </fieldset>
+  <div class="fm-replay" aria-live="polite">
+    {steps.map(({ story, subtask, parentRenders, breadcrumbRenders }, i) => (
+      <div class="fm-step">
+        <div class="fm-path">
+          <span class:list={{ 'fm-changed': i === 1 }}>{story}</span>
+          <span aria-hidden="true">/</span>
+          <strong class:list={{ 'fm-changed': i === 2 }}>{subtask}</strong>
+        </div>
+        <dl>
+          <dt>Subtask renders</dt><dd>{parentRenders}</dd>
+          <dt>Breadcrumb renders</dt><dd>{breadcrumbRenders}</dd>
+          <dt>GraphQL requests</dt><dd>0</dd>
+        </dl>
+      </div>
+    ))}
+  </div>
+  <figcaption>Counts for this step only. I reset them after the initial query and before each cache write.</figcaption>
+</figure>

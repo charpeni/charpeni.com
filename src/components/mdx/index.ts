@@ -1,3 +1,5 @@
+import FragmentMasking from '@/components/mdx/FragmentMasking.astro';
+import FragmentRenders from '@/components/mdx/FragmentRenders.astro';
 import LockfileInstall from '@/components/mdx/LockfileInstall.astro';
 import LockfileVisibility from '@/components/mdx/LockfileVisibility.astro';
 import MdxImage from '@/components/mdx/MdxImage.astro';
@@ -10,6 +12,8 @@ import Sandpack from '@/components/mdx/Sandpack.astro';
  * also handled there.
  */
 export const mdxComponents = {
+  FragmentMasking,
+  FragmentRenders,
   Image: MdxImage,
   LockfileInstall,
   LockfileVisibility,
