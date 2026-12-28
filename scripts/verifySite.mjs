@@ -461,10 +461,7 @@ for (const path of [
 }
 // The latest-PRs window opens without changing the URL, so the title stays.
 // Closing it focuses the window behind it, whose URL and title come back.
-for (const [path, behind] of [
-  ['/contributions', '/contributions'],
-  ['/tags/react', '/'],
-]) {
+for (const path of ['/contributions', '/tags/react']) {
   await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
   await page2.waitForFunction(() => window.__osReady === true);
   const seen = async () => [
@@ -483,11 +480,95 @@ for (const [path, behind] of [
     JSON.stringify([opened, closed]) ===
       JSON.stringify([
         [path, servedTitles[path]],
-        [behind, servedTitles[behind]],
+        [path, servedTitles[path]],
       ]),
     JSON.stringify([opened, closed]),
   );
 }
+// Tag pages and the 404 are windows like the homepage's archive: closing a
+// post opened from one, or going Back, returns to that page's own URL. One 404
+// looks like a post, another like a different origin.
+for (const path of [
+  '/',
+  '/tags/react?ref=feed#top',
+  '/nope?ref=feed',
+  '/blog/nope',
+  '//nope/nope',
+]) {
+  const opener = path.includes('nope') ? 'not-found' : 'term';
+  const seen = async () => {
+    await page2.waitForTimeout(400);
+    return page2.evaluate(() => [
+      location.pathname + location.search + location.hash,
+      document.title,
+      document.querySelector('.retro-terminal-window--active')?.dataset
+        .retroWindowId,
+    ]);
+  };
+  const openPost = async () => {
+    // Off the window under test, so that opening the post is the only change.
+    await page2.evaluate(() => {
+      const link = document.createElement('a');
+      link.href = '/blog/graphql-enums-are-unsafe';
+      document.querySelector('.retro-terminal-window--active').append(link);
+      link.click();
+      link.remove();
+    });
+    await page2.waitForSelector(
+      '.retro-terminal-window--active [data-window-content]',
+    );
+  };
+  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+  await page2.waitForFunction(() => window.__osReady === true);
+  await page2.evaluate(() => (window.__sameDocument = true));
+  const landed = await seen();
+  await openPost();
+  await page2.keyboard.press('Escape');
+  const closed = await seen();
+  await openPost();
+  await page2.goBack();
+  const back = await seen();
+  check(
+    `${path} gets its URL and title back when a post opened from it closes`,
+    landed[0] === path &&
+      landed[2] === opener &&
+      JSON.stringify(landed) === JSON.stringify(closed) &&
+      JSON.stringify(landed) === JSON.stringify(back) &&
+      (await page2.evaluate(() => window.__sameDocument === true)),
+    JSON.stringify({ landed, closed, back }),
+  );
+}
+// Closing the 404 window leaves the homepage. Back is the missing page again.
+await page2.goto(`${BASE}/blog/nope`, { waitUntil: 'networkidle' });
+await page2.waitForFunction(() => window.__osReady === true);
+await page2.evaluate(() =>
+  document.querySelector('[data-open-legal="disclaimer"]').click(),
+);
+await page2.waitForSelector('[data-retro-window-id="legal:disclaimer"]');
+await page2.keyboard.press('Escape');
+await page2.keyboard.press('Escape');
+const afterNotFound = await page2.evaluate(() => location.pathname);
+await page2.goBack({ waitUntil: 'commit' });
+const backToNotFound = await page2
+  .waitForFunction(
+    () =>
+      window.__osReady === true &&
+      document.querySelector(
+        '.retro-terminal-window--active[data-retro-window-id="not-found"]',
+      ) &&
+      location.pathname,
+    null,
+    { timeout: 5_000 },
+  )
+  .then(
+    (path) => path.jsonValue(),
+    () => 'no 404 window',
+  );
+check(
+  'Back to a missing address shows the 404 again after its window was closed',
+  afterNotFound === '/' && backToNotFound === '/blog/nope',
+  JSON.stringify({ afterNotFound, backToNotFound }),
+);
 await page2.close();
 
 // A link to a heading of another post opens that post at the heading, in a

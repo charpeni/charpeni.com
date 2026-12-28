@@ -190,13 +190,8 @@ function isPlainClick(event: MouseEvent): boolean {
   );
 }
 
-function urlOf(id: string): string | null {
-  if (id === GITHUB_ID) return '/contributions';
-  if (id.startsWith('show:')) return `/blog/${id.slice(5)}`;
-  if (id.startsWith('legal:')) return `/${id.slice(6)}`;
-  if (id === 'not-found') return location.pathname;
-  return '/';
-}
+const HOME_TITLE =
+  'Nicolas Charpentier — Frontend Infrastructure & Developer Tooling';
 
 /** Drag session with pointercancel-safe teardown. */
 function trackDrag(
@@ -306,13 +301,30 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   };
   let zCounter = 0;
 
-  /** URL and title of the page, when it loaded on the archive (the homepage or
-   * a tag page) and not on a document window that has its own title. */
-  const archivePage = desktopEl.querySelector(
+  /** Where this document loaded, before any window changed the address. */
+  const landing = {
+    url: location.href,
+    path: location.pathname,
+    title: document.title,
+  };
+  /** The archive window as a page. The homepage and tag pages load on it, so
+   * there it keeps their address and title. Elsewhere it is the homepage. */
+  const archive = desktopEl.querySelector(
     '[data-retro-window-id="term"].retro-terminal-window--active',
   )
-    ? { path: location.pathname, title: document.title }
-    : null;
+    ? landing
+    : { url: '/', path: '/', title: HOME_TITLE };
+  const landedOnNotFound =
+    desktopEl.querySelector('[data-retro-window-id="not-found"]') !== null;
+
+  function urlOf(id: string): string {
+    if (id === GITHUB_ID) return '/contributions';
+    if (id.startsWith('show:')) return `/blog/${id.slice(5)}`;
+    if (id.startsWith('legal:')) return `/${id.slice(6)}`;
+    // Only ever comes with the page, for the address that wasn't found.
+    if (id === 'not-found') return landing.url;
+    return archive.url;
+  }
 
   const posts = readPostsIndex();
   const rowEls = [
@@ -688,14 +700,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
    * loaded with, it keeps the title the server sent.
    */
   function syncTitle() {
-    const HOME_TITLE =
-      'Nicolas Charpentier — Frontend Infrastructure & Developer Tooling';
     const top = topWindow();
     // This window opens without changing the URL (see openPrs), so the page it
-    // opened on keeps its title. Focusing it later does change the URL, to `/`.
-    if (top?.id === 'latest-prs' && location.pathname !== '/') return;
+    // opened on keeps its title. Focusing it later changes the URL to the
+    // archive's, and the title follows.
+    if (top?.id === 'latest-prs' && location.pathname !== archive.path) return;
     let title =
-      location.pathname === archivePage?.path ? archivePage.title : HOME_TITLE;
+      location.pathname === archive.path ? archive.title : HOME_TITLE;
     if (top?.id === 'not-found') title = '404 — Page Not Found';
     else if (top?.id === 'legal:disclaimer') {
       title = 'Disclaimer | Nicolas Charpentier';
@@ -714,8 +725,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   function syncUrl(mode: 'push' | 'replace') {
     const top = topWindow();
-    const url = top ? urlOf(top.id) : '/';
-    if (url === null || url === location.pathname) return;
+    const url = new URL(top ? urlOf(top.id) : archive.url, location.origin);
+    if (url.pathname === location.pathname) return;
     history[mode === 'push' ? 'pushState' : 'replaceState']({}, '', url);
     // render() ran before the URL changed, and the title depends on both.
     syncTitle();
@@ -1499,6 +1510,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   window.addEventListener('popstate', () => {
     const path = location.pathname;
+    // Before the posts: the address that wasn't found can look like one.
+    if (landedOnNotFound && path === landing.path) {
+      const win = winById('not-found');
+      if (win) focus(win, { silentUrl: true });
+      else location.reload();
+      return;
+    }
     const showMatch = path.match(/^\/blog\/([^/.]+)$/);
     if (showMatch) {
       const win = winById(`show:${showMatch[1]}`);
@@ -1514,7 +1532,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       openGithub();
       return;
     }
-    if (path === '/') {
+    if (path === archive.path) {
       const term = winById('term');
       if (term) focus(term, { silentUrl: true });
       else location.reload();
