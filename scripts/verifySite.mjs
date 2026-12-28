@@ -1445,6 +1445,55 @@ check(
         posts,
   );
 }
+// The sitemap dates a page as the page itself does. Never with the time of the
+// build: search engines ignore a date that changes without the page.
+{
+  const get = async (path) =>
+    (await page.request.get(`${BASE}${path}`)).text();
+  const actual = Object.fromEntries(
+    [
+      ...(await get('/sitemap-0.xml')).matchAll(
+        /<loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?/g,
+      ),
+    ].map(([, loc, date]) => [decodeURI(new URL(loc).pathname), date]),
+  );
+  const posts = await Promise.all(
+    Object.keys(actual)
+      .filter((path) => path.startsWith('/blog/'))
+      .map(async (path) => {
+        const html = await get(path);
+        return {
+          path,
+          date: html.match(/"dateModified":"([^"]+)"/)?.[1],
+          tags: Array.from(
+            html.matchAll(/<meta property="article:tag" content="([^"]+)"/g),
+            ([, tag]) => tag,
+          ),
+        };
+      }),
+  );
+  const refreshed = (await get('/contributions')).match(
+    /refreshed (\d{4}-\d{2}-\d{2})/i,
+  )?.[1];
+  const expected = { '/contributions': `${refreshed}T00:00:00.000Z` };
+  // Oldest first, so that the newest post sets the date of the lists it is in.
+  posts.sort((a, b) => (a.date < b.date ? -1 : 1));
+  for (const { path, date, tags } of posts) {
+    for (const dated of [path, '/', ...tags.map((tag) => `/tags/${tag}`)]) {
+      expected[dated] = date;
+    }
+  }
+  const wrong = Object.keys({ ...actual, ...expected }).filter(
+    (path) => actual[path] !== expected[path],
+  );
+  check(
+    'the sitemap dates every page from its content',
+    posts.length === POST_COUNT && '/contact' in actual && wrong.length === 0,
+    wrong
+      .map((path) => `${path}: ${actual[path]}, not ${expected[path]}`)
+      .join('; '),
+  );
+}
 const llms = await page.request.get(`${BASE}/llms.txt`);
 const llmsFull = await page.request.get(`${BASE}/llms-full.txt`);
 const rss = await page.request.get(`${BASE}/blog/rss.xml`);
