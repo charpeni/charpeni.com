@@ -1529,7 +1529,8 @@ const contactPage = await page.evaluate((html) => {
   const main = doc.querySelector('main');
   return {
     textLength: main?.textContent.replaceAll(/\s+/g, ' ').trim().length,
-    email: main?.querySelector('a[href^="mailto:"]')?.textContent,
+    email: main?.querySelector('a[href="mailto:blog@nicolascharpentier.com"]')
+      ?.textContent,
     types: Array.from(
       doc.querySelectorAll('script[type="application/ld+json"]'),
       (script) => JSON.parse(script.textContent)['@type'],
@@ -1556,14 +1557,15 @@ const negotiate = async (path, accept, { method = 'GET', headers } = {}) => {
   });
   const header = (name) => response.headers()[name] ?? '';
   const type = header('content-type').split(';')[0];
-  const vary = header('vary')
+  // A cache could give one client the format of another without it.
+  const varies = header('vary')
     .split(',')
-    .map((name) => name.trim().toLowerCase());
+    .some((name) => name.trim().toLowerCase() === 'accept');
   return {
     result: `${response.status()} ${type}`,
-    // A cache could give one client the format of another without it.
-    negotiated: `${response.status()} ${type}${vary.includes('accept') ? '' : ', no Vary: Accept'}`,
-    location: header('location'),
+    negotiated: `${response.status()} ${type}${varies ? '' : ', no Vary: Accept'}`,
+    varies,
+    redirect: header('location') && new URL(header('location'), response.url()).href,
     // The site's headers, from public/_headers.
     secure: header('content-security-policy').includes("default-src 'self'"),
     etag: header('etag'),
@@ -1591,13 +1593,19 @@ check(
   postHtml.negotiated === '200 text/html' && postHtml.secure,
   postHtml.negotiated,
 );
-const revisit = await negotiate(mdPost, browserAccept, {
-  headers: { 'if-none-match': postHtml.etag },
+// With */*, because Cloudflare adds its analytics to what a browser asks for,
+// and then the page has no ETag.
+const firstVisit = await negotiate(mdPost, '*/*');
+const revisit = await negotiate(mdPost, '*/*', {
+  headers: { 'if-none-match': firstVisit.etag },
 });
 check(
-  'a browser that has the page already gets a 304',
-  revisit.result.startsWith('304 ') && revisit.body === '',
-  revisit.result,
+  'a client that has the page already gets a 304',
+  firstVisit.negotiated === '200 text/html' &&
+    revisit.result.startsWith('304 ') &&
+    revisit.varies &&
+    revisit.body === '',
+  revisit.negotiated,
 );
 const weightedMd = await negotiate(
   mdPost,
@@ -1629,8 +1637,12 @@ check(
 );
 const missingHtml = [];
 for (const path of ['/nope', '/blog/nope', '/blog/nope.md', '/blog/nope/content']) {
-  const { negotiated, body } = await negotiate(path, browserAccept);
-  if (negotiated !== '404 text/html' || !body.includes('<h1')) {
+  const { negotiated, secure, body } = await negotiate(path, browserAccept);
+  if (
+    negotiated !== '404 text/html' ||
+    !secure ||
+    !body.includes('data-retro-window-id="not-found"')
+  ) {
     missingHtml.push(`${path}: ${negotiated}, ${body.length} bytes`);
   }
 }
@@ -1658,12 +1670,12 @@ for (const [path, status, target] of [
   ],
 ]) {
   for (const accept of [browserAccept, 'text/markdown', 'application/json']) {
-    const { result, location } = await negotiate(path, accept);
+    const { result, redirect } = await negotiate(path, accept);
     if (
       !result.startsWith(`${status} `) ||
-      new URL(location, BASE).pathname !== target
+      redirect !== new URL(target, BASE).href
     ) {
-      wrongRedirects.push(`${path} (${accept}): ${result} ${location}`);
+      wrongRedirects.push(`${path} (${accept}): ${result} ${redirect}`);
     }
   }
 }
@@ -1680,11 +1692,21 @@ check(
   headMd.negotiated === '200 text/markdown' && headMd.body === '',
   headMd.negotiated,
 );
-const posted = await negotiate(mdPost, browserAccept, { method: 'POST' });
+const writes = [];
+for (const [path, status] of [
+  [mdPost, 405],
+  ['/blog/enforce-best-practices-incrementally', 301],
+  ['/blog/nope', 404],
+]) {
+  for (const accept of [browserAccept, 'text/markdown']) {
+    const { result } = await negotiate(path, accept, { method: 'POST' });
+    if (!result.startsWith(`${status} `)) writes.push(`${path}: ${result}`);
+  }
+}
 check(
-  'a page can only be read: POST gets a 405',
-  posted.result.startsWith('405 '),
-  posted.result,
+  'a POST gets the answer of the asset layer, whatever is accepted',
+  writes.length === 0,
+  writes.join('; '),
 );
 const prs = await negotiate('/api/latestPrs', 'text/markdown');
 check(
