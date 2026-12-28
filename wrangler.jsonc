@@ -22,17 +22,11 @@
     // the trailing-slash form canonical instead.
     "html_handling": "drop-trailing-slash",
     // Content-negotiated URLs must hit the worker before the asset layer.
-    // "/" matches the root only; "/blog/*" splats across slashes but not
-    // bare /blog (its redirect stays on the asset layer). The negations run
-    // first and keep single-representation URLs (.md alternates, RSS,
-    // window-content partials) on the zero-invocation asset path.
-    "run_worker_first": [
-      "/",
-      "/blog/*",
-      "!/blog/*.md",
-      "!/blog/rss.xml",
-      "!/blog/*/content",
-    ],
+    // "/" matches the root only. "/blog/*" also takes the .md files, the feed
+    // and the window partials, which have one format: excluding them ("!…")
+    // would make their 404 an empty page, because an excluded path never
+    // reaches the worker.
+    "run_worker_first": ["/", "/blog/*"],
   },
   "observability": {
     "enabled": true,

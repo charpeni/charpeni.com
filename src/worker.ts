@@ -5,28 +5,25 @@ import { handle } from '@astrojs/cloudflare/handler';
 import { preferredFormat } from './utils/acceptHeader';
 
 /**
- * Custom worker entry — the adapter default is exactly `{ fetch: handle }`;
- * this wraps it with `Accept: text/markdown` content negotiation
- * (acceptmarkdown.com) on the canonical HTML URLs, plus a markdown 404 for
- * markdown-preferring agents. Wired up via `main` in wrangler.jsonc; only
- * the paths listed in assets.run_worker_first reach this worker before the
- * static asset layer, so every other URL keeps its zero-invocation serving.
+ * Custom worker entry: the adapter's `handle`, with `Accept: text/markdown`
+ * content negotiation (acceptmarkdown.com) in front of it. Wired up via
+ * `main` in wrangler.jsonc. Only the paths in assets.run_worker_first, and
+ * those without a static file, reach it.
  */
 
 // Minimal structural types: @cloudflare/workers-types isn't a dependency of
 // this repo, and handle()'s ambient parameter types are ignored under
 // skipLibCheck anyway.
 type Env = {
-  ASSETS: { fetch(input: Request | URL | string): Promise<Response> };
+  ASSETS: { fetch(request: Request): Promise<Response> };
 };
 type Ctx = {
   waitUntil(promise: Promise<unknown>): void;
   passThroughOnException(): void;
 };
 
-// Every post slug is kebab-case; anything else on /blog/ (dots, nested
-// segments, trailing slash) is a single-representation asset or a redirect
-// and must not negotiate.
+// Every post slug is kebab-case; anything else under /blog/ has a single
+// representation, or redirects.
 const BLOG_SLUG_RE = /^\/blog\/[a-z0-9-]+$/;
 
 function markdownPathFor(pathname: string): string | undefined {
@@ -35,7 +32,7 @@ function markdownPathFor(pathname: string): string | undefined {
   return undefined;
 }
 
-function notFoundMarkdown(origin: string): string {
+function notFoundBody(origin: string): string {
   return `# 404 — Page Not Found
 
 Nothing lives at this URL. Useful places to look instead:
@@ -50,126 +47,83 @@ Blog posts live at \`/blog/{slug}\` (markdown at \`/blog/{slug}.md\`).
 `;
 }
 
-// Responses from handle()/ASSETS.fetch can carry immutable headers — always
-// re-wrap before mutating.
-function withHeaders(
-  response: Response,
-  mutate: (headers: Headers) => void,
-): Response {
-  const out = new Response(response.body, response);
-  mutate(out.headers);
-  return out;
-}
-
-function addVary(headers: Headers): void {
-  if (!/\baccept\b/i.test(headers.get('Vary') ?? '')) {
-    headers.append('Vary', 'Accept');
-  }
-}
-
-// Synthesized responses (406, markdown 404) bypass the asset layer, so
-// _headers rules don't apply — they carry their own headers.
-function markdownNotFound(method: string, origin: string): Response {
-  return new Response(method === 'HEAD' ? null : notFoundMarkdown(origin), {
-    status: 404,
-    headers: {
-      'Content-Type': 'text/markdown; charset=utf-8',
-      Vary: 'Accept',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
-}
-
-function notAcceptable(
-  method: string,
-  origin: string,
-  pathname: string,
-  markdownPath: string,
-): Response {
-  const body = `406 Not Acceptable
+function notAcceptableBody(html: string, markdown: string): string {
+  return `406 Not Acceptable
 
 Available representations:
 
-- text/html: ${origin}${pathname}
-- text/markdown: ${origin}${markdownPath}
+- text/html: ${html}
+- text/markdown: ${markdown}
 `;
-  return new Response(method === 'HEAD' ? null : body, {
-    status: 406,
-    headers: {
-      'Content-Type': 'text/plain; charset=utf-8',
-      Vary: 'Accept',
-    },
-  });
+}
+
+/** Tells caches that another `Accept` can get another response here. */
+function varyByAccept(response: Response): Response {
+  // Re-wrapped: the headers of a fetched response are immutable.
+  const varied = new Response(response.body, response);
+  varied.headers.append('Vary', 'Accept');
+  return varied;
+}
+
+/**
+ * Text instead of the page that the site has for this request. It keeps the
+ * headers that public/_headers gave to the page, such as the security ones.
+ */
+function replacePage(
+  page: Response,
+  status: number,
+  contentType: string,
+  body: string,
+): Response {
+  const headers = new Headers(page.headers);
+  headers.set('Content-Type', `${contentType}; charset=utf-8`);
+  for (const name of ['Cache-Control', 'Content-Length', 'ETag']) {
+    headers.delete(name);
+  }
+  return new Response(body, { status, headers });
 }
 
 const worker = {
   async fetch(request: Request, env: Env, ctx: Ctx): Promise<Response> {
-    const url = new URL(request.url);
+    const { origin, pathname } = new URL(request.url);
+    const format = preferredFormat(request.headers.get('Accept'));
+    const markdownPath = markdownPathFor(pathname);
 
-    // run_worker_first bypasses the asset front door — which is what issues
-    // the html_handling drop-trailing-slash redirect (the ASSETS binding
-    // serves the file without redirecting). Replicate it here so /blog/foo/
-    // keeps canonicalizing to /blog/foo, the site's historical URL shape.
-    if (url.pathname !== '/' && url.pathname.endsWith('/')) {
-      const canonical = new URL(url);
-      canonical.pathname = url.pathname.replace(/\/+$/, '');
-      return Response.redirect(canonical.toString(), 307);
+    // `handle` asks the asset layer for the URL only. With the whole request,
+    // it does what it does without a worker: redirects, 304, 405 and the
+    // headers of public/_headers.
+    const serve = async (original: Request): Promise<Response> => {
+      const asset = await env.ASSETS.fetch(original);
+      return asset.status === 404 ? handle(original, env, ctx) : asset;
+    };
+
+    if (markdownPath && format === 'markdown') {
+      const markdown = await serve(
+        new Request(new URL(markdownPath, origin), request),
+      );
+      if (markdown.status !== 404) return varyByAccept(markdown);
     }
 
-    const negotiable = request.method === 'GET' || request.method === 'HEAD';
-    const markdownPath = negotiable ? markdownPathFor(url.pathname) : undefined;
-    const format = negotiable
-      ? preferredFormat(request.headers.get('Accept'))
-      : 'html';
-
-    if (markdownPath) {
-      if (format === 'none') {
-        return notAcceptable(
-          request.method,
-          url.origin,
-          url.pathname,
-          markdownPath,
-        );
-      }
-
-      if (format === 'markdown') {
-        // Forward the original method and headers so the asset layer serves
-        // HEAD and If-None-Match → 304 correctly, and _headers still applies.
-        const markdownRequest = new Request(
-          new URL(markdownPath, url.origin),
-          request,
-        );
-        // No asset layer in plain astro dev — fall through to the app there
-        // (and for unknown slugs, whose 404 the app also renders).
-        const asset = await env.ASSETS.fetch(markdownRequest).catch(
-          () => undefined,
-        );
-        const response: Response =
-          !asset || asset.status === 404
-            ? await handle(markdownRequest, env, ctx)
-            : asset;
-        if (response.status === 404) {
-          return markdownNotFound(request.method, url.origin);
-        }
-        const { status } = response;
-        return withHeaders(response, (headers) => {
-          if (status !== 304) {
-            headers.set('Content-Type', 'text/markdown; charset=utf-8');
-          }
-          addVary(headers);
-        });
-      }
-
-      return withHeaders(await handle(request, env, ctx), addVary);
+    const response = await serve(request);
+    if (response.status === 404) {
+      return varyByAccept(
+        format === 'markdown'
+          ? replacePage(response, 404, 'text/markdown', notFoundBody(origin))
+          : response,
+      );
     }
-
-    // Everything else behaves exactly like the default entry, except that
-    // markdown-preferring agents get a markdown 404 they can navigate.
-    const response = await handle(request, env, ctx);
-    if (response.status === 404 && format === 'markdown') {
-      return markdownNotFound(request.method, url.origin);
+    if (!markdownPath) return response;
+    if (format === 'none' && (response.ok || response.status === 304)) {
+      return varyByAccept(
+        replacePage(
+          response,
+          406,
+          'text/plain',
+          notAcceptableBody(`${origin}${pathname}`, `${origin}${markdownPath}`),
+        ),
+      );
     }
-    return response;
+    return varyByAccept(response);
   },
 };
 

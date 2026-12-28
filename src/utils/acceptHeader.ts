@@ -21,7 +21,8 @@ export type PreferredFormat = 'html' | 'markdown' | 'none';
  * RFC 9110 allows: malformed elements are skipped, a malformed q-value falls
  * back to 1 instead of dropping the range, and quoted-string parameters
  * containing `,`/`;` are not handled (they never occur in real Accept
- * headers).
+ * headers). Parameters other than q, such as `charset`, are ignored: a client
+ * that asks for another one gets UTF-8, as it does from any static server.
  */
 export function parseAcceptHeader(header: string): MediaRange[] {
   const ranges: MediaRange[] = [];
