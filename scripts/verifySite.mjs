@@ -1418,12 +1418,9 @@ check(
 );
 
 // --- AI-indexing surface ---
-const md = await page.request.get(
-  `${BASE}/blog/graphql-enums-are-unsafe.md`,
-);
-const mdLegacy = await page.request.get(
-  `${BASE}/api/blog/graphql-enums-are-unsafe.md`,
-);
+const mdPost = '/blog/graphql-enums-are-unsafe';
+const md = await page.request.get(`${BASE}${mdPost}.md`);
+const mdLegacy = await page.request.get(`${BASE}/api${mdPost}.md`);
 check(
   'markdown endpoints live at both namespaces with identical bytes',
   md.status() === 200 &&
@@ -1505,141 +1502,149 @@ check(
     rss.status() === 200 &&
     (await rss.text()).includes('<rss version="2.0"'),
 );
+// The format keeps H2 sections for lists of links, so guidance comes before.
+const [llmsGuidance] = (await llms.text()).split(/^## /m);
 check(
-  'llms.txt carries the For AI Agents section; /index.md lists every post',
-  (await llms.text()).includes('## For AI Agents') &&
-    await (async () => {
-      const indexMd = await page.request.get(`${BASE}/index.md`);
-      return (
-        indexMd.status() === 200 &&
-        ((await indexMd.text()).match(/^- \[/gm) ?? []).length >= POST_COUNT
-      );
-    })(),
+  'llms.txt tells agents when and how to use the site, before its sections',
+  ['When to use this site', 'How to fetch', 'Citing', 'License'].every(
+    (topic) => new RegExp(`^- \\*\\*${topic}\\*\\*: \\S`, 'm').test(llmsGuidance),
+  ),
+);
+const indexMd = await page.request.get(`${BASE}/index.md`);
+const indexMdSlugs = Array.from(
+  (await indexMd.text()).matchAll(
+    /^- \[.+\]\(https?:\/\/[^/]+\/blog\/([^)\s.]+)\)/gm,
+  ),
+  ([, slug]) => slug,
+);
+check(
+  '/index.md lists every post once',
+  indexMd.status() === 200 &&
+    indexMdSlugs.toSorted().join() === slugs.toSorted().join(),
+  `${indexMdSlugs.length} of ${POST_COUNT}`,
 );
 const contact = await page.request.get(`${BASE}/contact`);
+const contactPage = await page.evaluate((html) => {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const main = doc.querySelector('main');
+  return {
+    textLength: main?.textContent.replaceAll(/\s+/g, ' ').trim().length,
+    email: main?.querySelector('a[href^="mailto:"]')?.textContent,
+    types: Array.from(
+      doc.querySelectorAll('script[type="application/ld+json"]'),
+      (script) => JSON.parse(script.textContent)['@type'],
+    ),
+  };
+}, await contact.text());
 check(
-  '/contact page served with ContactPage JSON-LD and 500+ chars',
+  '/contact is served with its text, its email link and ContactPage JSON-LD',
   contact.status() === 200 &&
-    (await contact.text()).includes('"ContactPage"') &&
-    (await contact.text()).includes('blog@nicolascharpentier.com') &&
-    (await contact.text()).length > 500,
+    contactPage.textLength > 500 &&
+    contactPage.email === 'blog@nicolascharpentier.com' &&
+    contactPage.types.includes('ContactPage'),
+  JSON.stringify(contactPage),
 );
 
 // --- Accept: text/markdown content negotiation (src/worker.ts) ---
-// Only exercised when the Cloudflare worker fronts the request path
-// (`pnpm preview` or production); plain `astro dev` serves pages without
-// the custom entry, so probe first and SKIP instead of failing.
-const mdAccept = { accept: 'text/markdown' };
-const postUrl = `${BASE}/blog/graphql-enums-are-unsafe`;
-const probe = await page.request.get(`${BASE}/`, {
-  headers: mdAccept,
-  maxRedirects: 0,
-});
-if (!(probe.headers()['content-type'] ?? '').includes('text/markdown')) {
-  console.log(
-    'SKIP  markdown negotiation checks — worker entry not in the request path (run against `pnpm preview` or production)',
-  );
-} else {
-  check(
-    'homepage negotiates markdown: 200, Vary: Accept, markdown body',
-    probe.status() === 200 &&
-      (probe.headers()['vary'] ?? '').toLowerCase().includes('accept') &&
-      (await probe.text()).startsWith('# '),
-  );
-  const postNeg = await page.request.get(postUrl, {
-    headers: mdAccept,
+// Needs the worker in front of the pages: `pnpm preview` or a deployment, not
+// `astro dev`. Never skipped, or losing the worker would go unnoticed.
+const negotiate = async (path, accept, method = 'GET') => {
+  const response = await page.request.fetch(`${BASE}${path}`, {
+    method,
+    headers: { accept },
     maxRedirects: 0,
   });
-  check(
-    'post negotiates markdown, bytes identical to the .md asset',
-    postNeg.status() === 200 &&
-      (postNeg.headers()['content-type'] ?? '').includes('text/markdown') &&
-      (await postNeg.text()) === (await md.text()),
-  );
-  const htmlNeg = await page.request.get(postUrl, {
-    headers: {
-      accept:
-        'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    },
-    maxRedirects: 0,
-  });
-  check(
-    'browser Accept still gets HTML, with Vary: Accept and CSP intact',
-    htmlNeg.status() === 200 &&
-      (htmlNeg.headers()['content-type'] ?? '').includes('text/html') &&
-      (htmlNeg.headers()['vary'] ?? '').toLowerCase().includes('accept') &&
-      (htmlNeg.headers()['content-security-policy'] ?? '').includes(
-        "default-src 'self'",
-      ),
-  );
-  const qMd = await page.request.get(postUrl, {
-    headers: { accept: 'text/html;q=0.2, text/markdown;q=0.9' },
-    maxRedirects: 0,
-  });
-  const qHtml = await page.request.get(postUrl, {
-    headers: { accept: 'text/markdown;q=0.1, text/html' },
-    maxRedirects: 0,
-  });
-  check(
-    'q-values honored in both directions',
-    (qMd.headers()['content-type'] ?? '').includes('text/markdown') &&
-      (qHtml.headers()['content-type'] ?? '').includes('text/html'),
-  );
-  const notAcceptable = await page.request.get(postUrl, {
-    headers: { accept: 'application/json' },
-    maxRedirects: 0,
-  });
-  check(
-    'unsupported Accept gets 406 with Vary: Accept',
-    notAcceptable.status() === 406 &&
-      (notAcceptable.headers()['vary'] ?? '').toLowerCase().includes('accept'),
-  );
-  const md404 = await page.request.get(`${BASE}/definitely-not-a-page`, {
-    headers: mdAccept,
-    maxRedirects: 0,
-  });
-  check(
-    'unknown path + markdown Accept gets a markdown 404 with recovery links',
-    md404.status() === 404 &&
-      (md404.headers()['content-type'] ?? '').includes('text/markdown') &&
-      (await md404.text()).includes('llms.txt'),
-  );
-  const mdDirect = await page.request.get(`${postUrl}.md`, {
-    headers: { accept: 'text/html' },
-    maxRedirects: 0,
-  });
-  check(
-    '.md URLs stay single-representation: no 406 for text/html',
-    mdDirect.status() === 200,
-  );
-  const trailing = await page.request.get(`${postUrl}/`, {
-    headers: mdAccept,
-    maxRedirects: 0,
-  });
-  check(
-    'trailing slash still redirects down before negotiating',
-    trailing.status() === 307 || trailing.status() === 308,
-  );
-  const headMd = await page.request.fetch(postUrl, {
-    method: 'HEAD',
-    headers: mdAccept,
-    maxRedirects: 0,
-  });
-  check(
-    'HEAD negotiates markdown headers with an empty body',
-    (headMd.headers()['content-type'] ?? '').includes('text/markdown') &&
-      (await headMd.text()) === '',
-  );
-  const prs = await page.request.get(`${BASE}/api/latestPrs`, {
-    headers: mdAccept,
-    maxRedirects: 0,
-  });
-  check(
-    '/api/latestPrs bypasses negotiation (no 406, not markdown)',
-    prs.status() !== 406 &&
-      !(prs.headers()['content-type'] ?? '').includes('text/markdown'),
-  );
-}
+  const header = (name) => response.headers()[name] ?? '';
+  const type = header('content-type').split(';')[0];
+  const vary = header('vary')
+    .split(',')
+    .map((name) => name.trim().toLowerCase());
+  return {
+    result: `${response.status()} ${type}`,
+    // A cache could give one client the format of another without it.
+    negotiated: `${response.status()} ${type}${vary.includes('accept') ? '' : ', no Vary: Accept'}`,
+    location: header('location'),
+    csp: header('content-security-policy'),
+    body: await response.text(),
+  };
+};
+const homeMd = await negotiate('/', 'text/markdown');
+check(
+  'the homepage serves /index.md to a client that prefers Markdown',
+  homeMd.negotiated === '200 text/markdown' &&
+    homeMd.body === (await indexMd.text()),
+  homeMd.negotiated,
+);
+const postMd = await negotiate(mdPost, 'text/markdown');
+check(
+  'a post serves its .md file to a client that prefers Markdown',
+  postMd.negotiated === '200 text/markdown' && postMd.body === (await md.text()),
+  postMd.negotiated,
+);
+const postHtml = await negotiate(
+  mdPost,
+  'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+);
+check(
+  'a browser gets HTML, with its security headers',
+  postHtml.negotiated === '200 text/html' &&
+    postHtml.csp.includes("default-src 'self'"),
+  postHtml.negotiated,
+);
+const weightedMd = await negotiate(
+  mdPost,
+  'text/html;q=0.2, text/markdown;q=0.9',
+);
+const weightedHtml = await negotiate(
+  mdPost,
+  'text/markdown;q=0.1, text/html',
+);
+check(
+  'q-values decide in both directions',
+  weightedMd.negotiated === '200 text/markdown' &&
+    weightedHtml.negotiated === '200 text/html',
+  `${weightedMd.negotiated}; ${weightedHtml.negotiated}`,
+);
+const notAcceptable = await negotiate(mdPost, 'application/json');
+check(
+  'a client that accepts neither format gets a 406',
+  notAcceptable.negotiated === '406 text/plain',
+  notAcceptable.negotiated,
+);
+const missingMd = await negotiate('/definitely-not-a-page', 'text/markdown');
+check(
+  'an unknown path answers in Markdown, with links to recover',
+  missingMd.negotiated === '404 text/markdown' &&
+    /\]\(https?:[^)\s]+\/llms\.txt\)/.test(missingMd.body),
+  missingMd.negotiated,
+);
+const directMd = await negotiate(`${mdPost}.md`, 'text/html');
+check(
+  'a .md URL is Markdown whatever the client accepts',
+  directMd.result === '200 text/markdown' &&
+    directMd.body === (await md.text()),
+  directMd.result,
+);
+const trailingSlash = await negotiate(`${mdPost}/`, 'text/markdown');
+check(
+  'a trailing slash redirects to the post before any negotiation',
+  /^30[78] /.test(trailingSlash.result) &&
+    new URL(trailingSlash.location, BASE).pathname === mdPost,
+  `${trailingSlash.result} ${trailingSlash.location}`,
+);
+const headMd = await negotiate(mdPost, 'text/markdown', 'HEAD');
+check(
+  'HEAD answers like GET, without a body',
+  headMd.negotiated === '200 text/markdown' && headMd.body === '',
+  headMd.negotiated,
+);
+const prs = await negotiate('/api/latestPrs', 'text/markdown');
+check(
+  // 502 is its documented answer when the feed is down.
+  '/api/latestPrs is always JSON',
+  /^(200|502) application\/json$/.test(prs.result),
+  prs.result,
+);
 
 /** The desktop layout, with the whole archive reachable by scrolling. */
 const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
