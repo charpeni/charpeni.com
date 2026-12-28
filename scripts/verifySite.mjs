@@ -1107,6 +1107,20 @@ const wallpaperState = async () => {
 };
 await wallpaper.goto(`${BASE}/`, { waitUntil: 'networkidle' });
 const wallpaperRuns = [['load', await wallpaperState()]];
+check(
+  // The sun is on the right, so any ink in the left half is mountains.
+  'wallpaper: visible, with mountains',
+  await wallpaper.evaluate(() => {
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const { data } = canvas
+      .getContext('2d')
+      .getImageData(0, 0, canvas.width / 2, canvas.height);
+    return (
+      canvas.checkVisibility({ opacityProperty: true }) &&
+      data.some((value) => value > 0)
+    );
+  }),
+);
 for (const [name, width, height, deviceScaleFactor] of [
   ['resize + density', 1024, 640, 1.25],
   ['density only', 0, 0, 1.5],
