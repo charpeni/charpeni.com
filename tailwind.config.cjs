@@ -18,14 +18,14 @@ module.exports = {
             wordSpacing: '.025em',
             lineHeight: '1.75',
             color: theme('colors.gray.700'),
+            '--tw-prose-code': theme('colors.pink.700'),
             a: {
-              color: theme('colors.blue.500'),
+              color: theme('colors.blue.600'),
               '&:hover': {
-                color: theme('colors.blue.700'),
+                color: theme('colors.blue.800'),
               },
-              code: { color: theme('colors.blue.400') },
+              code: { color: 'inherit' },
             },
-            code: { color: theme('colors.pink.500') },
             'blockquote p:first-of-type::before': false,
             'blockquote p:last-of-type::after': false,
           },
@@ -33,12 +33,15 @@ module.exports = {
         dark: {
           css: {
             color: theme('colors.gray.300'),
+            '--tw-prose-headings': theme('colors.gray.100'),
+            '--tw-prose-captions': theme('colors.gray.400'),
+            '--tw-prose-code': theme('colors.pink.500'),
             a: {
               color: theme('colors.blue.400'),
               '&:hover': {
-                color: theme('colors.blue.600'),
+                color: theme('colors.blue.300'),
               },
-              code: { color: theme('colors.blue.400') },
+              code: { color: 'inherit' },
             },
             blockquote: {
               borderLeftColor: theme('colors.gray.700'),

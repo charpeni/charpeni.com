@@ -48,6 +48,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "axe-core": "^4.14.1",
     "fontkit": "^3.1.1",
     "image-size": "^2.3.0",
     "mermaid": "^12.4.1",

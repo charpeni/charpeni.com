@@ -9,6 +9,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 
+import axe from 'axe-core';
 import { imageSize } from 'image-size';
 import { chromium } from 'playwright';
 
@@ -1281,6 +1282,54 @@ check(
   }),
 );
 await deepReader.close();
+
+// --- Reader mode: all text has a contrast of 4.5:1 or more (WCAG AA) ---
+const lowContrast = [];
+for (const colorScheme of ['light', 'dark']) {
+  const contrastContext = await browser.newContext({ colorScheme });
+  await contrastContext.addCookies([
+    { name: 'retro-os', value: '0', url: BASE },
+  ]);
+  const contrastPage = await contrastContext.newPage();
+  for (const path of [
+    '/',
+    '/tags/react',
+    '/contributions',
+    '/contact',
+    // Links and code, alone and in callouts.
+    '/blog/protecting-against-compromised-packages-with-minimum-release-age',
+    '/blog/apollo-client-hidden-gems-interface-based-type-policies',
+    // A table, a type error in a code block.
+    '/blog/adopting-fragment-masking-one-component-at-a-time',
+    // Plain code blocks.
+    '/blog/bun-code-coverage-gap',
+    // Figure captions.
+    '/blog/ai-turned-every-engineer-into-a-tech-lead-most-dont-know-it-yet',
+    // An interactive figure.
+    '/blog/the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
+  ]) {
+    await contrastPage.goto(`${BASE}${path}`);
+    await contrastPage.evaluate(axe.source);
+    const texts = await contrastPage.evaluate(async () => {
+      const { violations } = await window.axe.run({
+        runOnly: ['color-contrast'],
+      });
+      return violations.flatMap(({ nodes }) =>
+        nodes.map(({ any: [{ data }], html }) => {
+          const colors = `${data.fgColor} on ${data.bgColor}`;
+          return `${data.contrastRatio} ${colors} ${html.slice(0, 60)}`;
+        }),
+      );
+    });
+    lowContrast.push(...texts.map((text) => `${colorScheme} ${path}: ${text}`));
+  }
+  await contrastContext.close();
+}
+check(
+  'reader mode: text is readable on its background, in light and dark mode',
+  lowContrast.length === 0,
+  [`${lowContrast.length} texts`, ...lowContrast.slice(0, 5)].join('\n        '),
+);
 
 // --- Printing: the focused window as a document, not a picture of the desktop ---
 {
