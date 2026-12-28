@@ -868,6 +868,69 @@ check(
 );
 await reader.close();
 
+/** Whether the list, the indicator and the URL are all on the same page. */
+const isOnPage = (seen, expected) =>
+  seen.url === expected &&
+  seen.list === String(expected) &&
+  seen.indicator.startsWith(`page ${expected} /`);
+
+// Pages can arrive in any order, or not at all: the list, the indicator and the
+// URL have to agree on the page asked for last.
+{
+  const tab = await readerContext.newPage();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  let failing = true;
+  await tab.route('**/partials/home-posts/2', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await tab.route('**/partials/home-posts/4', (route) =>
+    failing ? route.abort() : route.continue(),
+  );
+  const state = async () => {
+    await tab.waitForTimeout(500);
+    return tab.evaluate(() => ({
+      url: Number(new URL(location.href).searchParams.get('page') ?? 1),
+      list: [...document.querySelectorAll('[data-page]')]
+        .filter((group) => !group.hidden)
+        .map((group) => Number(group.dataset.page))
+        .join(),
+      indicator: document
+        .querySelector('[data-page-indicator]')
+        .textContent.trim(),
+      history: history.length,
+    }));
+  };
+  await tab.goto(`${BASE}/`, { waitUntil: 'load' });
+  const start = await state();
+  await tab.click('[data-page-next]');
+  const loading = await state();
+  await tab.click('[data-page-next]');
+  const third = await state();
+  release();
+  await tab.waitForSelector('[data-page="2"]', { state: 'attached' });
+  const settled = await state();
+  check(
+    'reader homepage: a slow page does not replace the one asked for after it',
+    isOnPage(start, 1) && isOnPage(loading, 1) && isOnPage(third, 3) && isOnPage(settled, 3),
+    JSON.stringify({ loading, third, settled }),
+  );
+  await tab.click('[data-page-next]');
+  const failed = await state();
+  failing = false;
+  await tab.click('[data-page-next]');
+  const retried = await state();
+  check(
+    'reader homepage: a page that fails to load leaves the URL alone',
+    isOnPage(failed, 3) &&
+      failed.history === settled.history &&
+      isOnPage(retried, 4),
+    JSON.stringify({ failed, retried }),
+  );
+  await tab.close();
+}
+
 // Deep link straight to a non-inlined page: the script must fetch the group
 // before anything is usable.
 const deepReader = await readerContext.newPage();
