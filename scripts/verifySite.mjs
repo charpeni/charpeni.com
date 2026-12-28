@@ -7,8 +7,9 @@
  * On hosts without Chromium's system libraries/fonts, point
  * LD_LIBRARY_PATH / FONTCONFIG_FILE at locally extracted copies.
  */
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
+import { imageSize } from 'image-size';
 import { chromium } from 'playwright';
 
 const BASE = process.argv[2] ?? 'http://localhost:4321';
@@ -26,7 +27,13 @@ function check(name, condition, detail = '') {
   );
 }
 
-const browser = await chromium.launch();
+// Only the site itself may decide the result. Comments or analytics that hang
+// would hold every `networkidle` below, so other hosts don't resolve at all.
+const browser = await chromium.launch({
+  args: [
+    `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${new URL(BASE).hostname}`,
+  ],
+});
 const context = await browser.newContext({
   viewport: { width: 1400, height: 900 },
 });
@@ -58,6 +65,32 @@ check(
       '<link rel="canonical" href="https://charpeni.com/blog/graphql-enums-are-unsafe">',
     ) &&
     raw.includes('type="text/markdown"'),
+);
+// Social sites reserve the space from the declared size before they load the
+// image, whatever its format.
+const slugs = readdirSync(new URL('../posts', import.meta.url)).flatMap(
+  (file) => (file.endsWith('.mdx') ? [file.slice(0, -'.mdx'.length)] : []),
+);
+const wrongSizes = await Promise.all(
+  slugs.map(async (slug) => {
+    const post = await page.request.get(`${BASE}/blog/${slug}`);
+    if (!post.ok()) return [`${slug}: ${post.status()}`];
+    const html = await post.text();
+    const meta = (property) =>
+      html.match(`<meta property="og:${property}" content="([^"]*)"`)?.[1];
+    const { pathname } = new URL(meta('image'));
+    const { width, height } = imageSize(
+      readFileSync(new URL(`../public${pathname}`, import.meta.url)),
+    );
+    const declared = `${meta('image:width')}x${meta('image:height')}`;
+    const real = `${width}x${height}`;
+    return declared === real ? [] : [`${pathname}: ${declared}, is ${real}`];
+  }),
+);
+check(
+  'every post declares the real size of its social image',
+  wrongSizes.flat().length === 0,
+  wrongSizes.flat().join(', '),
 );
 const rawHome = await (await page.request.get(`${BASE}/`)).text();
 check(
@@ -173,15 +206,44 @@ check(
   await tab?.close();
 }
 
-// Keyboard: ArrowDown then Enter opens the second post as a window.
+// Keyboard: ArrowDown then Enter opens the second post. It can be any post,
+// even one that opens with a page load, so only its window and URL count here.
+const secondPost = await page.getAttribute(
+  '[data-log-index="1"]',
+  'data-log-slug',
+);
 await page.keyboard.press('ArrowDown');
 await page.keyboard.press('Enter');
-await page.waitForSelector('[data-retro-window-id^="show:"]');
-await page.waitForFunction(() =>
-  document.querySelector('[data-retro-window-id^="show:"] .prose'),
+await page.waitForFunction(
+  (id) =>
+    window.__osReady === true &&
+    document.querySelector(`[data-retro-window-id="${id}"] .prose`),
+  `show:${secondPost}`,
 );
 check(
-  'Enter opened a show window; partial content adopted; URL pushed',
+  'ArrowDown and Enter open the second post',
+  await page.evaluate(
+    (slug) =>
+      location.pathname === `/blog/${slug}` &&
+      document.querySelector('.retro-terminal-window--active').dataset
+        .retroWindowId === `show:${slug}`,
+    secondPost,
+  ),
+);
+await page.keyboard.press('Escape');
+
+// The next checks need a long post with code, opened without a page load.
+await page.evaluate(() => {
+  document.querySelector('[data-retro-window-id="term"]').__adopted = 'yes';
+});
+await page
+  .locator('[data-log-slug="graphql-enums-are-unsafe"]')
+  .dispatchEvent('dblclick');
+await page.waitForSelector(
+  '[data-retro-window-id="show:graphql-enums-are-unsafe"] .prose',
+);
+check(
+  'opening a post adopts its partial content and pushes its URL',
   await page.evaluate(() => {
     const win = document.querySelector('[data-retro-window-id^="show:"]');
     const slug = win.dataset.retroWindowId.slice(5);
@@ -252,6 +314,178 @@ check(
 );
 await page.screenshot({ path: 'docs/desktop-post-window.png' });
 
+// --- Touch screens with room for the desktop: one tap opens a post ---
+{
+  const touchContext = await browser.newContext({
+    viewport: { width: 1024, height: 768 },
+    hasTouch: true,
+  });
+  await touchContext.addInitScript(() => {
+    localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+  });
+  const tablet = await touchContext.newPage();
+  // By slug: posts with interactive examples open with a page load instead.
+  const row = tablet.locator(
+    '[data-log-slug="the-bun-lockfile-gap-when-ci-passes-with-the-old-version"]',
+  );
+  const openPosts = async () => {
+    await tablet.waitForTimeout(600);
+    return tablet.locator('[data-retro-window-id^="show:"]').count();
+  };
+  await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await tablet.waitForFunction(() => window.__osReady === true);
+  const hint = await tablet.evaluate(
+    () =>
+      getComputedStyle(
+        document.querySelector(
+          '[data-retro-window-id="term"] .retro-terminal-status-hint',
+        ),
+        '::after',
+      ).content,
+  );
+  await row.click();
+  const afterClick = await openPosts();
+  const selected = await tablet.evaluate(
+    () => document.querySelector('.retro-terminal-row--selected').dataset.logIndex,
+  );
+  await row.tap();
+  const afterTap = await openPosts();
+  check(
+    'one tap opens a post on a tablet, and one mouse click still selects it',
+    afterClick === 0 &&
+      selected === (await row.getAttribute('data-log-index')) &&
+      afterTap === 1 &&
+      hint.includes('tap a commit'),
+    JSON.stringify({ afterClick, selected, afterTap, hint }),
+  );
+  // A second quick tap, out of habit, must not reach the window that opened
+  // under it, even when the finger leaves the screen after the time of a double
+  // tap. Cover that window with a link to another post.
+  const finger = await touchContext.newCDPSession(tablet);
+  for (const [name, held] of [
+    ['the second tap of a double tap', 0],
+    ['a second tap released late', 230],
+  ]) {
+    await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await tablet.waitForFunction(() => window.__osReady === true);
+    await tablet.evaluate(() => {
+      new MutationObserver(() => {
+        const post = document.querySelector('[data-retro-window-id^="show:"]');
+        if (!post || post.querySelector('[data-cover]')) return;
+        const link = document.createElement('a');
+        link.dataset.cover = '';
+        link.href = '/blog/graphql-enums-are-unsafe';
+        link.style.cssText = 'position:absolute;inset:0;z-index:9';
+        post.append(link);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await row.scrollIntoViewIfNeeded();
+    const box = await row.locator('.retro-terminal-msg').boundingBox();
+    const point = { x: box.x + 20, y: box.y + 5 };
+    const secondPress = tablet.waitForTimeout(250);
+    await tablet.touchscreen.tap(point.x, point.y);
+    await tablet
+      .waitForSelector('[data-cover]', { state: 'attached', timeout: 5_000 })
+      .catch(() => {});
+    await secondPress;
+    await finger.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [point],
+    });
+    await tablet.waitForTimeout(held);
+    await finger.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    const afterDoubleTap = await openPosts();
+    await tablet.touchscreen.tap(point.x, point.y);
+    const afterThirdTap = await openPosts();
+    check(
+      `${name} does not click inside the opened post`,
+      afterDoubleTap === 1 && afterThirdTap === 2,
+      JSON.stringify({ afterDoubleTap, afterThirdTap }),
+    );
+  }
+  // Close is somewhere else, so it works right away: here once the window has
+  // finished scaling in, which is still within the time of a double tap.
+  await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await tablet.waitForFunction(() => window.__osReady === true);
+  await row.tap();
+  await tablet.waitForTimeout(200);
+  const close = await tablet
+    .locator('[data-retro-window-id^="show:"] .retro-terminal-close')
+    .boundingBox({ timeout: 2_000 })
+    .catch(() => null);
+  if (close) {
+    await tablet.touchscreen.tap(
+      close.x + close.width / 2,
+      close.y + close.height / 2,
+    );
+  }
+  const afterClose = await openPosts();
+  // A post with Sandpack editors replaces the document. That has to wait for
+  // the second tap too, which would otherwise land on the new one.
+  const sandpackRow = tablet.locator(
+    '[data-log-slug="dont-blindly-use-usetransition-everywhere"]',
+  );
+  await sandpackRow.scrollIntoViewIfNeeded();
+  await tablet.evaluate(() => {
+    document.addEventListener('click', (event) => {
+      sessionStorage.setItem('tapped-at', performance.timeOrigin + event.timeStamp);
+    }, { capture: true, once: true });
+  });
+  const reloaded = tablet.waitForEvent('load', { timeout: 10_000 }).then(
+    () => true,
+    () => false,
+  );
+  await sandpackRow.tap({ timeout: 5_000 }).catch(() => {});
+  const loadedAgain = await reloaded;
+  const delay = await tablet.evaluate(
+    () => performance.timeOrigin - Number(sessionStorage.getItem('tapped-at')),
+  );
+  check(
+    'a tap elsewhere works right away, and a full page load waits for a double tap',
+    close !== null && afterClose === 0 && loadedAgain && delay >= 390,
+    JSON.stringify({ afterClose, loadedAgain, delay: Math.round(delay) }),
+  );
+  // On a wide screen the post opens beside the row, and the second tap lands on
+  // the archive again. That must not bring the archive back to the front.
+  await tablet.setViewportSize({ width: 1440, height: 768 });
+  for (const slug of [
+    'the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
+    'dont-blindly-use-usetransition-everywhere',
+  ]) {
+    await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await tablet.waitForFunction(() => window.__osReady === true);
+    const wideRow = tablet.locator(`[data-log-slug="${slug}"]`);
+    await wideRow.scrollIntoViewIfNeeded();
+    const box = await wideRow.boundingBox();
+    const [left, top] = [box.x + 8, box.y + box.height / 2];
+    await tablet.touchscreen.tap(left, top);
+    await tablet.waitForTimeout(200);
+    const under = await tablet.evaluate(
+      ([px, py]) =>
+        document.elementFromPoint(px, py).closest('[data-log-slug]')?.dataset
+          .logSlug,
+      [left, top],
+    );
+    await tablet.touchscreen.tap(left, top);
+    await tablet.waitForTimeout(1_500);
+    await tablet.waitForFunction(() => window.__osReady === true);
+    const after = await tablet.evaluate(() => [
+      document.querySelector('.retro-terminal-window--active')?.dataset
+        .retroWindowId,
+      location.pathname,
+    ]);
+    check(
+      `a double tap on a row that stays visible opens ${slug}`,
+      under === slug && after.join() === `show:${slug},/blog/${slug}`,
+      JSON.stringify({ under, after }),
+    );
+  }
+  await touchContext.close();
+}
+
 // --- Accessibility: dialog semantics + F6 window cycling ---
 check(
   'windows expose a labelled role (term=region, others=dialog)',
@@ -306,6 +540,49 @@ check(
   ),
 );
 await page.screenshot({ path: 'docs/desktop-home.png' });
+
+// --- Maximized is a choice: an empty desktop must not turn it on ---
+{
+  const tab = await context.newPage();
+  await tab.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await tab.waitForFunction(() => window.__osReady === true);
+  const state = () =>
+    tab.evaluate(() => ({
+      visible: [
+        ...document.querySelectorAll(
+          '.retro-terminal-window:not(.retro-terminal-window--minimized)',
+        ),
+      ]
+        .map(
+          (win) =>
+            win.dataset.retroWindowId +
+            (win.classList.contains('retro-terminal-window--maximized')
+              ? ' maximized'
+              : ''),
+        )
+        .join(),
+      stored: JSON.parse(localStorage.getItem('retro-terminal-state:v1') ?? '{}')
+        .maximized,
+    }));
+  // Minimizes the archive, which empties the desktop.
+  await tab.keyboard.press('Escape');
+  const minimized = await state();
+  await tab.click('[data-open-legal="disclaimer"]');
+  await tab.waitForTimeout(600);
+  const opened = await state();
+  // Closes the last window, which empties it again.
+  await tab.keyboard.press('Escape');
+  const closed = await state();
+  check(
+    'a window opened after the last one is gone is not maximized',
+    minimized.visible === '' &&
+      opened.visible === 'legal:disclaimer' &&
+      closed.visible === '' &&
+      ![minimized, opened, closed].some(({ stored }) => stored),
+    JSON.stringify({ minimized, opened, closed }),
+  );
+  await tab.close();
+}
 
 // --- Tier 4: soft term-close (minimize + launcher, no reload) ---
 await page.evaluate(() => {
@@ -468,10 +745,7 @@ for (const path of [
 }
 // The latest-PRs window opens without changing the URL, so the title stays.
 // Closing it focuses the window behind it, whose URL and title come back.
-for (const [path, behind] of [
-  ['/contributions', '/contributions'],
-  ['/tags/react', '/'],
-]) {
+for (const path of ['/contributions', '/tags/react']) {
   await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
   await page2.waitForFunction(() => window.__osReady === true);
   const seen = async () => [
@@ -490,11 +764,95 @@ for (const [path, behind] of [
     JSON.stringify([opened, closed]) ===
       JSON.stringify([
         [path, servedTitles[path]],
-        [behind, servedTitles[behind]],
+        [path, servedTitles[path]],
       ]),
     JSON.stringify([opened, closed]),
   );
 }
+// Tag pages and the 404 are windows like the homepage's archive: closing a
+// post opened from one, or going Back, returns to that page's own URL. One 404
+// looks like a post, another like a different origin.
+for (const path of [
+  '/',
+  '/tags/react?ref=feed#top',
+  '/nope?ref=feed',
+  '/blog/nope',
+  '//nope/nope',
+]) {
+  const opener = path.includes('nope') ? 'not-found' : 'term';
+  const seen = async () => {
+    await page2.waitForTimeout(400);
+    return page2.evaluate(() => [
+      location.pathname + location.search + location.hash,
+      document.title,
+      document.querySelector('.retro-terminal-window--active')?.dataset
+        .retroWindowId,
+    ]);
+  };
+  const openPost = async () => {
+    // Off the window under test, so that opening the post is the only change.
+    await page2.evaluate(() => {
+      const link = document.createElement('a');
+      link.href = '/blog/graphql-enums-are-unsafe';
+      document.querySelector('.retro-terminal-window--active').append(link);
+      link.click();
+      link.remove();
+    });
+    await page2.waitForSelector(
+      '.retro-terminal-window--active [data-window-content]',
+    );
+  };
+  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+  await page2.waitForFunction(() => window.__osReady === true);
+  await page2.evaluate(() => (window.__sameDocument = true));
+  const landed = await seen();
+  await openPost();
+  await page2.keyboard.press('Escape');
+  const closed = await seen();
+  await openPost();
+  await page2.goBack();
+  const back = await seen();
+  check(
+    `${path} gets its URL and title back when a post opened from it closes`,
+    landed[0] === path &&
+      landed[2] === opener &&
+      JSON.stringify(landed) === JSON.stringify(closed) &&
+      JSON.stringify(landed) === JSON.stringify(back) &&
+      (await page2.evaluate(() => window.__sameDocument === true)),
+    JSON.stringify({ landed, closed, back }),
+  );
+}
+// Closing the 404 window leaves the homepage. Back is the missing page again.
+await page2.goto(`${BASE}/blog/nope`, { waitUntil: 'networkidle' });
+await page2.waitForFunction(() => window.__osReady === true);
+await page2.evaluate(() =>
+  document.querySelector('[data-open-legal="disclaimer"]').click(),
+);
+await page2.waitForSelector('[data-retro-window-id="legal:disclaimer"]');
+await page2.keyboard.press('Escape');
+await page2.keyboard.press('Escape');
+const afterNotFound = await page2.evaluate(() => location.pathname);
+await page2.goBack({ waitUntil: 'commit' });
+const backToNotFound = await page2
+  .waitForFunction(
+    () =>
+      window.__osReady === true &&
+      document.querySelector(
+        '.retro-terminal-window--active[data-retro-window-id="not-found"]',
+      ) &&
+      location.pathname,
+    null,
+    { timeout: 5_000 },
+  )
+  .then(
+    (path) => path.jsonValue(),
+    () => 'no 404 window',
+  );
+check(
+  'Back to a missing address shows the 404 again after its window was closed',
+  afterNotFound === '/' && backToNotFound === '/blog/nope',
+  JSON.stringify({ afterNotFound, backToNotFound }),
+);
 await page2.close();
 
 // A link to a heading of another post opens that post at the heading, in a
@@ -833,6 +1191,69 @@ check(
 );
 await reader.close();
 
+/** Whether the list, the indicator and the URL are all on the same page. */
+const isOnPage = (seen, expected) =>
+  seen.url === expected &&
+  seen.list === String(expected) &&
+  seen.indicator.startsWith(`page ${expected} /`);
+
+// Pages can arrive in any order, or not at all: the list, the indicator and the
+// URL have to agree on the page asked for last.
+{
+  const tab = await readerContext.newPage();
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  let failing = true;
+  await tab.route('**/partials/home-posts/2', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await tab.route('**/partials/home-posts/4', (route) =>
+    failing ? route.abort() : route.continue(),
+  );
+  const state = async () => {
+    await tab.waitForTimeout(500);
+    return tab.evaluate(() => ({
+      url: Number(new URL(location.href).searchParams.get('page') ?? 1),
+      list: [...document.querySelectorAll('[data-page]')]
+        .filter((group) => !group.hidden)
+        .map((group) => Number(group.dataset.page))
+        .join(),
+      indicator: document
+        .querySelector('[data-page-indicator]')
+        .textContent.trim(),
+      history: history.length,
+    }));
+  };
+  await tab.goto(`${BASE}/`, { waitUntil: 'load' });
+  const start = await state();
+  await tab.click('[data-page-next]');
+  const loading = await state();
+  await tab.click('[data-page-next]');
+  const third = await state();
+  release();
+  await tab.waitForSelector('[data-page="2"]', { state: 'attached' });
+  const settled = await state();
+  check(
+    'reader homepage: a slow page does not replace the one asked for after it',
+    isOnPage(start, 1) && isOnPage(loading, 1) && isOnPage(third, 3) && isOnPage(settled, 3),
+    JSON.stringify({ loading, third, settled }),
+  );
+  await tab.click('[data-page-next]');
+  const failed = await state();
+  failing = false;
+  await tab.click('[data-page-next]');
+  const retried = await state();
+  check(
+    'reader homepage: a page that fails to load leaves the URL alone',
+    isOnPage(failed, 3) &&
+      failed.history === settled.history &&
+      isOnPage(retried, 4),
+    JSON.stringify({ failed, retried }),
+  );
+  await tab.close();
+}
+
 // Deep link straight to a non-inlined page: the script must fetch the group
 // before anything is usable.
 const deepReader = await readerContext.newPage();
@@ -921,6 +1342,53 @@ await deepReader.close();
   await print.close();
 }
 
+// --- The Copy button of the phone layout ---
+{
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await phone.goto(`${BASE}/blog/graphql-enums-are-unsafe`, {
+    waitUntil: 'networkidle',
+  });
+  await phone.waitForFunction(() => window.__osReady === true);
+  const copy = phone.locator('.retro-terminal-copy-mobile');
+  // The button, and the hint in the status bar.
+  const labels = () =>
+    phone.evaluate(() =>
+      ['.retro-terminal-copy-mobile', '[data-show-status-hint]']
+        .map((selector) => document.querySelector(selector).textContent.trim())
+        .join(' / '),
+    );
+  const labelsAfterCopy = async () => {
+    await copy.click();
+    await phone
+      .waitForFunction(
+        () =>
+          document.querySelector('.retro-terminal-copy-mobile').textContent ===
+          'Copied',
+        null,
+        { timeout: 5_000 },
+      )
+      .catch(() => {});
+    return labels();
+  };
+  const seen = [await labels(), await labelsAfterCopy()];
+  // Copying again starts the two seconds again.
+  await phone.waitForTimeout(1_200);
+  seen.push(await labelsAfterCopy());
+  await phone.waitForTimeout(1_200);
+  seen.push(await labels());
+  await phone.waitForTimeout(1_200);
+  seen.push(await labels());
+  const idle = 'Copy / c copy markdown · esc close';
+  const copied = 'Copied / copied to clipboard ✓';
+  check(
+    'the Copy button and its hint reset two seconds after the last copy',
+    seen.join() === [idle, copied, copied, copied, idle].join(),
+    seen.join(' → '),
+  );
+  await phone.close();
+}
+
 // --- Legacy ?retro=1 clears reader cookie ---
 const legacyContext = await browser.newContext();
 await legacyContext.addCookies([
@@ -975,6 +1443,55 @@ check(
         posts &&
       count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s]+\.md\): Markdown URL$/gm) ===
         posts,
+  );
+}
+// The sitemap dates a page as the page itself does. Never with the time of the
+// build: search engines ignore a date that changes without the page.
+{
+  const get = async (path) =>
+    (await page.request.get(`${BASE}${path}`)).text();
+  const actual = Object.fromEntries(
+    [
+      ...(await get('/sitemap-0.xml')).matchAll(
+        /<loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?/g,
+      ),
+    ].map(([, loc, date]) => [decodeURI(new URL(loc).pathname), date]),
+  );
+  const posts = await Promise.all(
+    Object.keys(actual)
+      .filter((path) => path.startsWith('/blog/'))
+      .map(async (path) => {
+        const html = await get(path);
+        return {
+          path,
+          date: html.match(/"dateModified":"([^"]+)"/)?.[1],
+          tags: Array.from(
+            html.matchAll(/<meta property="article:tag" content="([^"]+)"/g),
+            ([, tag]) => tag,
+          ),
+        };
+      }),
+  );
+  const refreshed = (await get('/contributions')).match(
+    /refreshed (\d{4}-\d{2}-\d{2})/i,
+  )?.[1];
+  const expected = { '/contributions': `${refreshed}T00:00:00.000Z` };
+  // Oldest first, so that the newest post sets the date of the lists it is in.
+  posts.sort((a, b) => (a.date < b.date ? -1 : 1));
+  for (const { path, date, tags } of posts) {
+    for (const dated of [path, '/', ...tags.map((tag) => `/tags/${tag}`)]) {
+      expected[dated] = date;
+    }
+  }
+  const wrong = Object.keys({ ...actual, ...expected }).filter(
+    (path) => actual[path] !== expected[path],
+  );
+  check(
+    'the sitemap dates every page from its content',
+    posts.length === POST_COUNT && '/contact' in actual && wrong.length === 0,
+    wrong
+      .map((path) => `${path}: ${actual[path]}, not ${expected[path]}`)
+      .join('; '),
   );
 }
 const llms = await page.request.get(`${BASE}/llms.txt`);
@@ -1183,6 +1700,115 @@ const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
     JSON.stringify([phone, back]),
   );
   await short.close();
+}
+
+// --- Windows give up space when the browser shrinks, and get it back ---
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+{
+  const tab = await context.newPage();
+  /** Geometry of every window, by kind: term, show, legal. */
+  const frames = () =>
+    tab.evaluate(() =>
+      Object.fromEntries(
+        [...document.querySelectorAll('[data-retro-window-id]')].map((win) => [
+          win.dataset.retroWindowId.split(':')[0],
+          {
+            x: win.offsetLeft,
+            y: win.offsetTop,
+            w: win.offsetWidth,
+            h: win.offsetHeight,
+          },
+        ]),
+      ),
+    );
+  const resizeTo = async (width, height) => {
+    await tab.setViewportSize({ width, height });
+    await tab.waitForTimeout(200);
+    const result = await frames();
+    const fits = Object.values(result).every(
+      ({ x, y, w, h }) =>
+        x >= 0 && y >= 0 && x + w <= width && y + h <= height,
+    );
+    return { fits, frames: result };
+  };
+  const drag = async (selector, dx, dy) => {
+    const box = await tab.locator(selector).boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await tab.mouse.move(x, y);
+    await tab.mouse.down();
+    await tab.mouse.move(x + dx, y + dy, { steps: 4 });
+    await tab.mouse.up();
+    await tab.waitForTimeout(200);
+  };
+  await tab.setViewportSize({ width: 1400, height: 900 });
+  await tab.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await tab.waitForFunction(() => window.__osReady === true);
+  await tab
+    .locator('[data-log-slug="graphql-enums-are-unsafe"]')
+    .dispatchEvent('dblclick');
+  await tab.waitForSelector(
+    '[data-retro-window-id^="show:"] .retro-terminal-show-title',
+  );
+  await tab
+    .locator('[data-open-legal="disclaimer"]')
+    .first()
+    .dispatchEvent('click');
+  await tab.waitForSelector('[data-retro-window-id="legal:disclaimer"]');
+  await tab.waitForTimeout(600);
+  const opened = await frames();
+  const small = await resizeTo(1000, 620);
+  const grown = await resizeTo(1400, 900);
+  check(
+    'windows keep the width that fits a smaller browser, and get their size back',
+    small.fits &&
+      small.frames.show.w === opened.show.w &&
+      small.frames.show.h < opened.show.h &&
+      small.frames.legal.w === opened.legal.w &&
+      small.frames.legal.h < opened.legal.h &&
+      same(grown.frames, opened),
+    JSON.stringify({ opened, small, grown }),
+  );
+
+  const toggleMaximize = async () => {
+    await tab
+      .locator('[data-retro-window-id^="show:"] .retro-terminal-titlebar')
+      .dispatchEvent('dblclick');
+    await tab.waitForTimeout(600);
+    return frames();
+  };
+  const maximized = await toggleMaximize();
+  await resizeTo(1000, 620);
+  await resizeTo(1400, 900);
+  const restored = await toggleMaximize();
+  check(
+    'a maximized window restores to its size after the browser shrinks and grows',
+    maximized.show.w > opened.show.w && same(restored, opened),
+    JSON.stringify({ opened, maximized, restored }),
+  );
+  await tab.keyboard.press('Escape');
+
+  // A post as narrow as it gets, at the right edge, and an archive moved away.
+  await drag('[data-retro-window-id^="show:"] .retro-terminal-resize', -900, 0);
+  await drag('[data-retro-window-id^="show:"] .retro-terminal-dots', 890, 0);
+  await drag('[data-retro-window-id="term"] .retro-terminal-dots', -60, -90);
+  const dragged = await frames();
+  const nudged = await resizeTo(1399, 900);
+  const squeezed = await resizeTo(1000, 620);
+  const back = await resizeTo(1400, 900);
+  check(
+    'windows the reader moved or resized stay so when the browser changes size',
+    dragged.show.w < 300 &&
+      dragged.show.x === opened.show.x + 890 &&
+      dragged.term.x === opened.term.x - 60 &&
+      dragged.term.y === opened.term.y - 90 &&
+      same(nudged.frames, dragged) &&
+      squeezed.fits &&
+      squeezed.frames.show.w === dragged.show.w &&
+      squeezed.frames.term.x === dragged.term.x &&
+      same(back.frames, dragged),
+    JSON.stringify({ dragged, nudged, squeezed, back }),
+  );
+  await tab.close();
 }
 
 // --- Archive-agent intro (fresh context: no seen key) ---

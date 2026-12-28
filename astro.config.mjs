@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import cloudflare from '@astrojs/cloudflare';
-import { unified } from '@astrojs/markdown-remark';
+import { parseFrontmatter, unified } from '@astrojs/markdown-remark';
 import mdx from '@astrojs/mdx';
 import react from '@astrojs/react';
 import sitemap from '@astrojs/sitemap';
@@ -16,30 +16,40 @@ import {
 } from './src/lib/mdxPipeline.ts';
 
 /**
- * slug → ISO lastmod map from each post's frontmatter (`updatedAt` wins over
- * `publishedAt`), so the sitemap emits a meaningful <lastmod> per blog URL
- * instead of the build timestamp. The homepage mirrors the newest post so the
- * sitemap doesn't lie about content changes on every build. Port of the old
- * next-sitemap.config.js.
+ * Path → ISO lastmod map, so the sitemap emits a meaningful <lastmod> instead
+ * of the build timestamp. A post has its frontmatter date (`updatedAt` wins
+ * over `publishedAt`), the homepage and the tag pages have the one of their
+ * newest post, and /contributions the one of its data. Search engines ignore
+ * <lastmod> on a site where it changes without the page, so any other page
+ * goes without. Port of the old next-sitemap.config.js.
  */
 function buildLastmodMap() {
   const postsDir = fileURLToPath(new URL('./posts', import.meta.url));
   const map = new Map();
-  let mostRecent = null;
+  const keepNewest = (pathname, iso) => {
+    if (!(map.get(pathname) > iso)) map.set(pathname, iso);
+  };
   for (const file of fs.readdirSync(postsDir)) {
     if (!file.endsWith('.mdx')) continue;
     const source = fs.readFileSync(path.join(postsDir, file), 'utf8');
-    const date = (field) =>
-      source.match(
-        new RegExp(`^${field}:\\s*['"]?([^'"\n]+?)['"]?$`, 'm'),
-      )?.[1];
-    const dateString = date('updatedAt') ?? date('publishedAt');
-    if (!dateString) continue;
-    const iso = new Date(dateString).toISOString();
+    const {
+      publishedAt,
+      updatedAt,
+      tags = [],
+    } = parseFrontmatter(source).frontmatter;
+    if (!publishedAt) continue;
+    const iso = new Date(updatedAt ?? publishedAt).toISOString();
     map.set(`/blog/${file.replace(/\.mdx$/, '')}`, iso);
-    if (!mostRecent || iso > mostRecent) mostRecent = iso;
+    keepNewest('/', iso);
+    for (const tag of tags) keepNewest(`/tags/${tag}`, iso);
   }
-  if (mostRecent) map.set('/', mostRecent);
+  const { generatedAt } = JSON.parse(
+    fs.readFileSync(
+      new URL('./src/data/githubProfile.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  map.set('/contributions', new Date(generatedAt).toISOString());
   return map;
 }
 
@@ -49,7 +59,7 @@ const lastmodByPath = buildLastmodMap();
  * Precomputed image metadata + responsive variants. Runs here — in Node, at
  * config load — because the Cloudflare adapter prerenders pages inside
  * workerd, where node:fs and sharp do not exist. Per referenced image:
- * - byte size + MIME (RSS enclosures)
+ * - byte size + MIME (RSS enclosures) and dimensions (og:image)
  * - plaiceholder blur placeholder (banner blur-up)
  * - WebP variants at responsive widths, written to public/_opt (gitignored)
  *   so published /static/images URLs (og:image, RSS, old links) never move —
@@ -111,30 +121,32 @@ async function buildImageMeta() {
     const ext = image.slice(image.lastIndexOf('.')).toLowerCase();
     const cached = previous[image];
     // Reuse only when the source is unchanged AND the entry actually has
-    // its variants (guards against pre-variant cache entries) AND every
-    // variant file still exists on disk.
+    // its dimensions and variants (guards against older cache entries) AND
+    // every variant file still exists on disk.
     const cachedComplete =
-      !VARIANT_EXTS.has(ext) ||
-      ((cached?.variants?.length ?? 0) > 0 &&
-        cached.variants.every((v) =>
-          fs.existsSync(path.join(publicDir, ...v.path.split('/'))),
-        ));
+      cached?.width > 0 &&
+      cached.height > 0 &&
+      (!VARIANT_EXTS.has(ext) ||
+        ((cached.variants?.length ?? 0) > 0 &&
+          cached.variants.every((v) =>
+            fs.existsSync(path.join(publicDir, ...v.path.split('/'))),
+          )));
     if (cached?.stamp === stamp && cachedComplete) {
       meta[image] = cached;
       continue;
     }
 
     const buffer = fs.readFileSync(filePath);
+    const { width, height } = await sharp(buffer).metadata();
     const entry = {
       stamp,
       size: stat.size,
       mimeType: MIME[ext] ?? 'image/png',
+      width,
+      height,
       variants: [],
     };
     if (VARIANT_EXTS.has(ext)) {
-      const { width, height } = await sharp(buffer).metadata();
-      entry.width = width;
-      entry.height = height;
       const widths = [
         ...VARIANT_WIDTHS.filter((w) => w < width),
         Math.min(width, 1600),
@@ -319,14 +331,14 @@ export default defineConfig({
         !page.includes('/disclaimer') &&
         !page.includes('/privacy-policy'),
       serialize: (item) => {
-        const pathname = new URL(item.url).pathname;
+        const pathname = decodeURI(new URL(item.url).pathname);
         // Priority is a relative crawl-budget hint: homepage > posts > rest.
         let priority = 0.7;
         if (pathname === '/') priority = 1;
         else if (pathname.startsWith('/blog/')) priority = 0.8;
         return {
           ...item,
-          lastmod: lastmodByPath.get(pathname) ?? new Date().toISOString(),
+          lastmod: lastmodByPath.get(pathname),
           changefreq: pathname.startsWith('/blog/') ? 'monthly' : 'weekly',
           priority,
         };

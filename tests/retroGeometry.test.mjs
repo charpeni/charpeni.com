@@ -5,7 +5,7 @@ import {
   clampCursor,
   clampMove,
   clampResize,
-  clampWinToViewport,
+  fitToViewport,
   graphWidth,
   legalGeom,
   maxWindowHeight,
@@ -50,9 +50,9 @@ test('clampResize honours min sizes and viewport', () => {
     w: 350,
     h: 350,
   });
-  // Shrunk below minimums → clamped to MIN_W (240) / MIN_H (160).
+  // Shrunk below minimums → clamped to MIN_W (260) / MIN_H (160).
   assert.deepEqual(clampResize(origin, -500, -500, 1400, 900, 'show:x'), {
-    w: 240,
+    w: 260,
     h: 160,
   });
 });
@@ -126,12 +126,59 @@ test('the home window follows measured bands (a taller, wrapped card)', () => {
   });
 });
 
-test('clampWinToViewport re-fits a show window that shrank below 640', () => {
-  const win = { id: 'show:x', z: 1, x: 20, y: 20, w: 500, h: 400 };
-  const fitted = clampWinToViewport(win, 1400, 900);
+test('fitToViewport keeps an untouched window at its default', () => {
+  for (const [vw, vh] of [
+    [1400, 900],
+    [700, 600],
+    [1400, 900],
+    [1920, 1200],
+  ]) {
+    for (const geom of [showGeom, prsGeom, legalGeom, notFoundGeom]) {
+      const defaults = geom(vw, vh);
+      assert.deepEqual(fitToViewport(defaults, {}, vw, vh), defaults);
+    }
+  }
+});
+
+test('fitToViewport squeezes a resized window and gives its size back', () => {
+  const chosen = { x: 300, y: 100, w: 800, h: 700 };
+  const fit = (vw, vh) => fitToViewport(showGeom(vw, vh), chosen, vw, vh);
+  assert.deepEqual(fit(700, 600), { x: 0, y: 100, w: 700, h: 480 });
+  assert.deepEqual(fit(1400, 900), chosen);
+});
+
+test('fitToViewport moves a window back into view instead of narrowing it', () => {
+  // Dragged past the right and bottom edges of a 1400x900 viewport.
+  const chosen = { x: 1000, y: 700 };
+  assert.deepEqual(fitToViewport(showGeom(1399, 900), chosen, 1399, 900), {
+    x: 485,
+    y: 180,
+    w: 914,
+    h: 720,
+  });
+});
+
+test('fitToViewport counts with the minimum size, even in a tiny viewport', () => {
+  const chosen = { x: 1043, y: 500, w: 100, h: 100 };
+  assert.deepEqual(fitToViewport(showGeom(1000, 176), chosen, 1000, 176), {
+    x: 740,
+    y: 16,
+    w: 260,
+    h: 160,
+  });
+});
+
+test('fitToViewport respects a post window made narrower than 640px', () => {
+  const chosen = { x: 20, y: 20, w: 500, h: 400 };
   assert.deepEqual(
-    { x: fitted.x, y: fitted.y, w: fitted.w, h: fitted.h },
-    showGeom(1400, 900),
-    'a sub-640 show window snaps back to the article width',
+    fitToViewport(showGeom(1400, 900), chosen, 1400, 900),
+    chosen,
   );
+});
+
+test('fitToViewport keeps the position of a moved window, at its default size', () => {
+  const chosen = { x: 40, y: 60 };
+  const fit = (vw, vh) => fitToViewport(showGeom(vw, vh), chosen, vw, vh);
+  assert.deepEqual(fit(1400, 900), { x: 40, y: 60, w: 914, h: 720 });
+  assert.deepEqual(fit(700, 600), { x: 40, y: 60, w: 652, h: 480 });
 });

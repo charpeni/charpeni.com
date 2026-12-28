@@ -23,7 +23,7 @@ import {
   clampCursor,
   clampMove,
   clampResize,
-  clampWinToViewport,
+  fitToViewport,
   formatIsoDate,
   GITHUB_ID,
   githubGeom,
@@ -66,7 +66,9 @@ type Win = {
   url: string | null;
   geom: WinGeom;
   z: number;
-  userResized: boolean;
+  /** What the user set by dragging: the position, or all of it with the
+   * resize handle. The rest follows the viewport. */
+  chosenGeom: Partial<WinGeom>;
   minimized: boolean;
   /** Geometry to restore after leaving the maximized state. */
   restoreGeom: WinGeom | null;
@@ -190,13 +192,8 @@ function isPlainClick(event: MouseEvent): boolean {
   );
 }
 
-function urlOf(id: string): string | null {
-  if (id === GITHUB_ID) return '/contributions';
-  if (id.startsWith('show:')) return `/blog/${id.slice(5)}`;
-  if (id.startsWith('legal:')) return `/${id.slice(6)}`;
-  if (id === 'not-found') return location.pathname;
-  return '/';
-}
+const HOME_TITLE =
+  'Nicolas Charpentier — Frontend Infrastructure & Developer Tooling';
 
 /** Drag session with pointercancel-safe teardown. */
 function trackDrag(
@@ -220,33 +217,49 @@ function trackDrag(
   window.addEventListener('pointercancel', stop);
 }
 
+/** Pending returns to an idle label, by the element that shows it. */
+const labelResets = new WeakMap<Element, number>();
+
+/** Set a label, for two seconds when there is an idle one to return to. */
+function setLabel(
+  el: Element | null | undefined,
+  text: string,
+  idleText?: string,
+) {
+  if (!el) return;
+  clearTimeout(labelResets.get(el));
+  el.textContent = text;
+  if (idleText === undefined) return;
+  labelResets.set(
+    el,
+    window.setTimeout(() => {
+      el.textContent = idleText;
+    }, 2000),
+  );
+}
+
 function copyMarkdown(
   slug: string,
   hint: Element | null,
   button?: HTMLButtonElement,
 ) {
-  const setHint = (text: string) => {
-    if (hint) hint.textContent = text;
-  };
-  setHint('copying…');
-  if (button) {
-    button.disabled = true;
-    button.textContent = 'Copying';
-  }
+  const idleHint = 'c copy markdown · esc close';
+  setLabel(hint, 'copying…');
+  setLabel(button, 'Copying');
+  if (button) button.disabled = true;
   fetch(`/blog/${slug}.md`)
     .then((r) => (r.ok ? r.text() : Promise.reject(new Error('bad'))))
     .then((text) => navigator.clipboard.writeText(text))
     .then(() => {
-      setHint('copied to clipboard ✓');
-      if (button) button.textContent = 'Copied';
+      setLabel(hint, 'copied to clipboard ✓', idleHint);
+      setLabel(button, 'Copied', 'Copy');
     })
     .catch(() => {
-      setHint('copy failed — try again');
-      if (button) button.textContent = 'Retry';
+      setLabel(hint, 'copy failed — try again', idleHint);
+      setLabel(button, 'Retry', 'Copy');
     })
     .finally(() => {
       if (button) button.disabled = false;
-      setTimeout(() => setHint('c copy markdown · esc close'), 2000);
     });
 }
 
@@ -305,14 +318,34 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     maximized: storedState.maximized === true,
   };
   let zCounter = 0;
+  /** The last archive row that opened at the first press, and where. */
+  const DOUBLE_TAP_MS = 400;
+  let rowOpened = { at: -Infinity, x: 0, y: 0 };
 
-  /** URL and title of the page, when it loaded on the archive (the homepage or
-   * a tag page) and not on a document window that has its own title. */
-  const archivePage = desktopEl.querySelector(
+  /** Where this document loaded, before any window changed the address. */
+  const landing = {
+    url: location.href,
+    path: location.pathname,
+    title: document.title,
+  };
+  /** The archive window as a page. The homepage and tag pages load on it, so
+   * there it keeps their address and title. Elsewhere it is the homepage. */
+  const archive = desktopEl.querySelector(
     '[data-retro-window-id="term"].retro-terminal-window--active',
   )
-    ? { path: location.pathname, title: document.title }
-    : null;
+    ? landing
+    : { url: '/', path: '/', title: HOME_TITLE };
+  const landedOnNotFound =
+    desktopEl.querySelector('[data-retro-window-id="not-found"]') !== null;
+
+  function urlOf(id: string): string {
+    if (id === GITHUB_ID) return '/contributions';
+    if (id.startsWith('show:')) return `/blog/${id.slice(5)}`;
+    if (id.startsWith('legal:')) return `/${id.slice(6)}`;
+    // Only ever comes with the page, for the address that wasn't found.
+    if (id === 'not-found') return landing.url;
+    return archive.url;
+  }
 
   const posts = readPostsIndex();
   const rowEls = [
@@ -346,6 +379,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       if (!top || win.z > top.z) top = win;
     }
     return top;
+  }
+
+  /** Whether the top-most window is maximized. False when there is none. */
+  function isTopMaximized(): boolean {
+    return Boolean(topWindow()?.restoreGeom);
   }
 
   /**
@@ -688,14 +726,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
    * loaded with, it keeps the title the server sent.
    */
   function syncTitle() {
-    const HOME_TITLE =
-      'Nicolas Charpentier — Frontend Infrastructure & Developer Tooling';
     const top = topWindow();
     // This window opens without changing the URL (see openPrs), so the page it
-    // opened on keeps its title. Focusing it later does change the URL, to `/`.
-    if (top?.id === 'latest-prs' && location.pathname !== '/') return;
+    // opened on keeps its title. Focusing it later changes the URL to the
+    // archive's, and the title follows.
+    if (top?.id === 'latest-prs' && location.pathname !== archive.path) return;
     let title =
-      location.pathname === archivePage?.path ? archivePage.title : HOME_TITLE;
+      location.pathname === archive.path ? archive.title : HOME_TITLE;
     if (top?.id === 'not-found') title = '404 — Page Not Found';
     else if (top?.id === 'legal:disclaimer') {
       title = 'Disclaimer | Nicolas Charpentier';
@@ -714,8 +751,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   function syncUrl(mode: 'push' | 'replace') {
     const top = topWindow();
-    const url = top ? urlOf(top.id) : '/';
-    if (url === null || url === location.pathname) return;
+    const url = new URL(top ? urlOf(top.id) : archive.url, location.origin);
+    if (url.pathname === location.pathname) return;
     history[mode === 'push' ? 'pushState' : 'replaceState']({}, '', url);
     // render() ran before the URL changed, and the title depends on both.
     syncTitle();
@@ -792,7 +829,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const wasFocused = state.focusedId === win.id;
     if (wasFocused) state.focusedId = topWindow()?.id ?? null;
     render();
-    persistMaximized(topWindow()?.restoreGeom !== null);
+    persistMaximized(isTopMaximized());
     syncUrl('replace');
     if (wasFocused) {
       const top = state.focusedId ? winById(state.focusedId) : null;
@@ -817,7 +854,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       top.z = nextZ();
     }
     render();
-    persistMaximized(top?.restoreGeom !== null);
+    persistMaximized(isTopMaximized());
     syncUrl('replace');
     // Restore focus to whatever opened this window (e.g. the term-log row),
     // falling back to the new top window — important for keyboard users.
@@ -864,7 +901,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       url: urlOf(id),
       geom: maximized ? maximizedGeom() : initialGeom,
       z: nextZ(),
-      userResized: false,
+      chosenGeom: {},
       minimized: false,
       restoreGeom: maximized ? initialGeom : null,
       geometryMotion: null,
@@ -878,7 +915,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   // --- Client-opened window frames (twin of Window.astro) ---
   function buildFrame(id: string, title: string): Win {
     const initialGeom = defaultGeom(id);
-    const inheritMaximized = topWindow()?.restoreGeom !== null;
+    const inheritMaximized = isTopMaximized();
     const el = document.createElement('div');
     el.className = 'retro-terminal-window';
     el.dataset.retroWindowId = id;
@@ -896,7 +933,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       url: urlOf(id),
       geom: inheritMaximized ? maximizedGeom() : initialGeom,
       z: nextZ(),
-      userResized: false,
+      chosenGeom: {},
       minimized: false,
       restoreGeom: inheritMaximized ? initialGeom : null,
       geometryMotion: null,
@@ -954,6 +991,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       // the user moved to another window during the load, don't yank the page.
       const navUrl = urlOf(id);
       if (navUrl && doc.querySelector('astro-island')) {
+        // The next document can't tell the second tap of a double tap from a
+        // new one, so let it pass here first.
+        const wait = rowOpened.at + DOUBLE_TAP_MS - performance.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (isStale()) return;
         if (state.focusedId === id) {
           // Not location.assign(): with a hash it would stay on this document.
           history.replaceState({}, '', navUrl + win.hash);
@@ -1202,7 +1244,43 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       : null;
   }
 
+  /** What pressed last, for browsers whose click events don't say. */
+  let pressedWith = '';
+
+  // A row that opens at the first tap still gets the second one of a double tap,
+  // which would follow a link in the new window, or bring the archive back in
+  // front of it. Capturing on the shell keeps all of its events from the
+  // desktop's handlers, and from moving the focus. The press decides for the
+  // whole tap, however late it is released.
+  let isSecondTap = false;
+  for (const type of [
+    'pointerdown',
+    'mousedown',
+    'click',
+    'dblclick',
+  ] as const) {
+    shellEl.addEventListener(
+      type,
+      (event) => {
+        if (type === 'pointerdown') {
+          const { at, x, y } = rowOpened;
+          isSecondTap =
+            event.timeStamp - at <= DOUBLE_TAP_MS &&
+            // Farther away it is a tap of its own, such as one on Close.
+            Math.hypot(event.clientX - x, event.clientY - y) <= 48;
+        }
+        // Clicks from the keyboard have no press, and a detail of 0.
+        if (!isSecondTap || (type === 'click' && event.detail === 0)) return;
+        // Cancelling pointerdown would skip mousedown, but not its focus change.
+        if (type !== 'pointerdown') event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true,
+    );
+  }
+
   desktopEl.addEventListener('pointerdown', (event) => {
+    pressedWith = event.pointerType;
     const target = event.target as Element;
     const win = windowFromEvent(target);
     if (!win) return;
@@ -1225,7 +1303,9 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       finishGeometryMotion(win);
       const origin = { ...win.geom };
       trackDrag(event, (dx, dy) => {
-        Object.assign(win.geom, clampMove(origin, dx, dy, vw(), vh()));
+        const position = clampMove(origin, dx, dy, vw(), vh());
+        Object.assign(win.geom, position);
+        Object.assign(win.chosenGeom, position);
         applyGeom(win);
       });
     } else if (
@@ -1238,7 +1318,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       event.preventDefault();
       trackDrag(event, (dx, dy) => {
         Object.assign(win.geom, clampResize(origin, dx, dy, vw(), vh(), win.id));
-        win.userResized = true;
+        win.chosenGeom = { ...win.geom };
         applyGeom(win);
       });
     }
@@ -1309,7 +1389,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       event.preventDefault();
       const index = Number(row.dataset.logIndex);
       setCursor(index);
-      if (isPhone()) openShow(row.dataset.logSlug ?? '');
+      // Selecting first and opening on a double click is a mouse convention. A
+      // tap opens the post, whatever the screen size.
+      const pointer = (event as PointerEvent).pointerType || pressedWith;
+      if (isPhone() || pointer === 'touch' || pointer === 'pen') {
+        rowOpened = { at: event.timeStamp, x: event.clientX, y: event.clientY };
+        openShow(row.dataset.logSlug ?? '');
+      }
       return;
     }
   });
@@ -1499,6 +1585,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   window.addEventListener('popstate', () => {
     const path = location.pathname;
+    // Before the posts: the address that wasn't found can look like one.
+    if (landedOnNotFound && path === landing.path) {
+      const win = winById('not-found');
+      if (win) focus(win, { silentUrl: true });
+      else location.reload();
+      return;
+    }
     const showMatch = path.match(/^\/blog\/([^/.]+)$/);
     if (showMatch) {
       const win = winById(`show:${showMatch[1]}`);
@@ -1514,7 +1607,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       openGithub();
       return;
     }
-    if (path === '/') {
+    if (path === archive.path) {
       const term = winById('term');
       if (term) focus(term, { silentUrl: true });
       else location.reload();
@@ -1531,24 +1624,17 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       resizePending = false;
       for (const win of state.windows) {
         finishGeometryMotion(win);
+        const geom = fitToViewport(
+          defaultGeom(win.id),
+          win.chosenGeom,
+          vw(),
+          vh(),
+        );
         if (win.restoreGeom) {
-          win.restoreGeom =
-            win.kind === 'term' && !win.userResized
-              ? termGeom(vw(), vh(), posts, termInsets())
-              : clampWinToViewport(
-                  { id: win.id, z: win.z, ...win.restoreGeom },
-                  vw(),
-                  vh(),
-                );
+          win.restoreGeom = geom;
           win.geom = maximizedGeom();
-        } else if (win.kind === 'term' && !win.userResized) {
-          win.geom = termGeom(vw(), vh(), posts, termInsets());
         } else {
-          win.geom = clampWinToViewport(
-            { id: win.id, z: win.z, ...win.geom },
-            vw(),
-            vh(),
-          );
+          win.geom = geom;
         }
       }
       render();

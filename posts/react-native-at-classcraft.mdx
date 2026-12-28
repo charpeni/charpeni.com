@@ -14,7 +14,7 @@ We’re a small team, and the mobile team doesn’t have a distinct team for iOS
 
 ## Introducing React Native
 
-So, to minimize the maintenance cost and to improve the development cycle we looked into [React Native](https://facebook.github.io/react-native/). Unfortunately, we didn’t have the bandwidth to discard our native apps and redo everything with React Native.
+So, to minimize the maintenance cost and to improve the development cycle we looked into [React Native](https://reactnative.dev/). Unfortunately, we didn’t have the bandwidth to discard our native apps and redo everything with React Native.
 
 In order to achieve that, we tackled this one step at the time, as this timeline shows. So, we had to carefully find a way to introduce React Native bit-by-bit into the existing native application, without wasting our resources on unwanted or unnoticed refactors but also while getting traction on the bugs and features planning.
 
@@ -31,7 +31,7 @@ In order to achieve that, we tackled this one step at the time, as this timeline
 
 ### First Contact Between Classcraft’s App and React Native
 
-Our initial goal was to gradually introduce React Native into an existing native application. We kept our existing structure, but some views get refactored into React Native views, and they were mounted by the `UIViewController` on iOS or a `Fragment` on Android (If you attempt a similar approach, you can refer to [Integration with Existing Apps docs](https://facebook.github.io/react-native/docs/integration-with-existing-apps)).
+Our initial goal was to gradually introduce React Native into an existing native application. We kept our existing structure, but some views get refactored into React Native views, and they were mounted by the `UIViewController` on iOS or a `Fragment` on Android (If you attempt a similar approach, you can refer to [Integration with Existing Apps docs](https://reactnative.dev/docs/integration-with-existing-apps)).
 
 The deciding factor was if we had to do any significant UI changes or bug fixes that would be easier to convert into React Native, do it. New features will be in React Native as well since all the business logic are ready — or almost — to use in our shared code. What I mean by shared code, is that all of our utils and business logic in JavaScript that applied to any platform had been exported into a folder that is used as a NPM package.
 
@@ -73,7 +73,7 @@ Unfortunately, switching from native to React Native made us lose our typing. It
 
 After successfully introducing React Native into existing apps, our goal was to switch from a native container to a React Native container, which use [react-navigation](https://github.com/react-navigation/react-navigation) to display React Native and native views seamlessly. With this structure, we’ll be able to ship feature faster as we won’t have to touch any native code and it could be done by any web wizards.
 
-So we made the switch following the docs about Native UI Components ([iOS](https://facebook.github.io/react-native/docs/native-components-ios) / [Android](https://facebook.github.io/react-native/docs/native-components-android)). But we end up coding our own solution to host `UIViewController` or `Fragment` instead of `UIView` or `Layout`. With this solution, we leverage our legacy views into a new app structure without having to refactor it (well actually we had to handle the navigation bar with react-navigation), but that was not a tricky part. I may write a technical blog post about this strategy to display directly a `UIViewController` or `Fragment`, just ping me if you’re interested.
+So we made the switch following the docs about Native UI Components ([iOS](https://reactnative.dev/docs/legacy/native-components-ios) / [Android](https://reactnative.dev/docs/legacy/native-components-android)). But we end up coding our own solution to host `UIViewController` or `Fragment` instead of `UIView` or `Layout`. With this solution, we leverage our legacy views into a new app structure without having to refactor it (well actually we had to handle the navigation bar with react-navigation), but that was not a tricky part. I may write a technical blog post about this strategy to display directly a `UIViewController` or `Fragment`, just ping me if you’re interested.
 
 We still have our native application “container”, but it’s only used to launch the React Native app and to handle the sign in/up process. Even the deep linking — except for login from third parties — is a passthrough handled by react-navigation.
 
@@ -100,6 +100,6 @@ Still speaking for myself, I may have an eye on [ReasonML](https://reasonml.gith
 
 We had some trouble with the integration of Meteor into React Native. Actually, we use [react-native-meteor](https://github.com/inProgress-team/react-native-meteor), and unfortunately, this is not the real implementation of Meteor, the core got rewritten, and it’s hard keeping the beat with Meteor (we’re actually the primary maintainer of this open-source lib). We encountered many not so funny issues, which I wrote about some of them [here](https://github.com/Urigo/meteor-native-packages/issues/1#issuecomment-379782096). Hopefully, we’ll have some time soon to dig into projects like [Meteor Client Bundler](https://github.com/Urigo/meteor-client-bundler), which sounds great for our case and to improve the sharing between our mobile and web applications.
 
-We’re also excited about the state of React Native in 2018, especially with all the changes that [Fabric](https://facebook.github.io/react-native/blog/2018/06/14/state-of-react-native-2018) will bring.
+We’re also excited about the state of React Native in 2018, especially with all the changes that [Fabric](https://reactnative.dev/blog/2018/06/14/state-of-react-native-2018) will bring.
 
 Have you experienced any integration of React Native into an existing app or used Meteor with React Native? What’s your experience so far?
