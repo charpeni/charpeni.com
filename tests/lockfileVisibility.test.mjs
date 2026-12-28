@@ -17,9 +17,9 @@ import { chromium } from 'playwright';
  * itself and the figure jumps out of sight, so the click seems to do nothing.
  *
  * Builds the site and serves dist/client, so it runs the real markup, CSS and
- * desktop manager. Skipped when no Chromium can launch: install Playwright's
- * (`pnpm exec playwright install --with-deps chromium`), or point CHROME_PATH
- * at a local Chrome.
+ * desktop manager. Skipped when no Chromium can launch, except in CI: install
+ * Playwright's (`pnpm exec playwright install --with-deps chromium`), or point
+ * CHROME_PATH at a local Chrome.
  */
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const CLIENT_DIR = join(ROOT, 'dist/client');
@@ -69,8 +69,12 @@ test('picking bun.lock reveals the transitive rows and keeps the figure in view'
   try {
     browser = await chromium.launch({
       executablePath: process.env.CHROME_PATH,
+      // Comments or analytics that hang would hold `networkidle` below.
+      args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
     });
   } catch (error) {
+    // CI installs Chromium: skipping there would hide that it is missing.
+    if (process.env.CI) throw error;
     t.skip(`no Chromium could launch: ${error.message.split('\n')[0]}`);
     return;
   }
