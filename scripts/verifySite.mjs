@@ -380,6 +380,57 @@ check(
         .retroWindowId === 'show:be-careful-with-javascript-default-parameters',
   ),
 );
+// The manager keeps the tab title in sync with the focused window. On load
+// that must not change the title the server sent, whatever the page.
+const servedTitles = {};
+for (const path of [
+  '/',
+  '/tags/react',
+  '/contributions',
+  '/contact',
+  '/disclaimer',
+  '/privacy-policy',
+  '/blog/graphql-enums-are-unsafe',
+]) {
+  const served = await page2.evaluate(async (url) => {
+    const html = await (await fetch(url)).text();
+    return new DOMParser().parseFromString(html, 'text/html').title;
+  }, `${BASE}${path}`);
+  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+  await page2.waitForFunction(() => window.__osReady === true);
+  const title = await page2.title();
+  check(`${path} keeps its own tab title`, title === served, title);
+  servedTitles[path] = served;
+}
+// The latest-PRs window opens without changing the URL, so the title stays.
+// Closing it focuses the window behind it, whose URL and title come back.
+for (const [path, behind] of [
+  ['/contributions', '/contributions'],
+  ['/tags/react', '/'],
+]) {
+  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+  await page2.waitForFunction(() => window.__osReady === true);
+  const seen = async () => [
+    await page2.evaluate(() => location.pathname),
+    await page2.title(),
+  ];
+  await page2.evaluate(() => document.querySelector('[data-open-prs]').click());
+  await page2.waitForSelector(
+    '.retro-terminal-window--active[data-retro-window-id="latest-prs"]',
+  );
+  const opened = await seen();
+  await page2.keyboard.press('Escape');
+  const closed = await seen();
+  check(
+    `opening and closing latest PRs on ${path} keeps the title on the URL`,
+    JSON.stringify([opened, closed]) ===
+      JSON.stringify([
+        [path, servedTitles[path]],
+        [behind, servedTitles[behind]],
+      ]),
+    JSON.stringify([opened, closed]),
+  );
+}
 await page2.close();
 
 // --- Sandpack: mounts on deep-link AND in a terminal-opened window ---
