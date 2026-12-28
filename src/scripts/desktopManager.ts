@@ -23,7 +23,7 @@ import {
   clampCursor,
   clampMove,
   clampResize,
-  clampWinToViewport,
+  fitToViewport,
   formatIsoDate,
   GITHUB_ID,
   githubGeom,
@@ -66,7 +66,9 @@ type Win = {
   url: string | null;
   geom: WinGeom;
   z: number;
-  userResized: boolean;
+  /** What the user set by dragging: the position, or all of it with the
+   * resize handle. The rest follows the viewport. */
+  chosenGeom: Partial<WinGeom>;
   minimized: boolean;
   /** Geometry to restore after leaving the maximized state. */
   restoreGeom: WinGeom | null;
@@ -864,7 +866,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       url: urlOf(id),
       geom: maximized ? maximizedGeom() : initialGeom,
       z: nextZ(),
-      userResized: false,
+      chosenGeom: {},
       minimized: false,
       restoreGeom: maximized ? initialGeom : null,
       geometryMotion: null,
@@ -896,7 +898,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       url: urlOf(id),
       geom: inheritMaximized ? maximizedGeom() : initialGeom,
       z: nextZ(),
-      userResized: false,
+      chosenGeom: {},
       minimized: false,
       restoreGeom: inheritMaximized ? initialGeom : null,
       geometryMotion: null,
@@ -1225,7 +1227,9 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       finishGeometryMotion(win);
       const origin = { ...win.geom };
       trackDrag(event, (dx, dy) => {
-        Object.assign(win.geom, clampMove(origin, dx, dy, vw(), vh()));
+        const position = clampMove(origin, dx, dy, vw(), vh());
+        Object.assign(win.geom, position);
+        Object.assign(win.chosenGeom, position);
         applyGeom(win);
       });
     } else if (
@@ -1238,7 +1242,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       event.preventDefault();
       trackDrag(event, (dx, dy) => {
         Object.assign(win.geom, clampResize(origin, dx, dy, vw(), vh(), win.id));
-        win.userResized = true;
+        win.chosenGeom = { ...win.geom };
         applyGeom(win);
       });
     }
@@ -1531,24 +1535,17 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       resizePending = false;
       for (const win of state.windows) {
         finishGeometryMotion(win);
+        const geom = fitToViewport(
+          defaultGeom(win.id),
+          win.chosenGeom,
+          vw(),
+          vh(),
+        );
         if (win.restoreGeom) {
-          win.restoreGeom =
-            win.kind === 'term' && !win.userResized
-              ? termGeom(vw(), vh(), posts, termInsets())
-              : clampWinToViewport(
-                  { id: win.id, z: win.z, ...win.restoreGeom },
-                  vw(),
-                  vh(),
-                );
+          win.restoreGeom = geom;
           win.geom = maximizedGeom();
-        } else if (win.kind === 'term' && !win.userResized) {
-          win.geom = termGeom(vw(), vh(), posts, termInsets());
         } else {
-          win.geom = clampWinToViewport(
-            { id: win.id, z: win.z, ...win.geom },
-            vw(),
-            vh(),
-          );
+          win.geom = geom;
         }
       }
       render();

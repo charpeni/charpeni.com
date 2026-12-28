@@ -1085,6 +1085,115 @@ const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
   await short.close();
 }
 
+// --- Windows give up space when the browser shrinks, and get it back ---
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+{
+  const tab = await context.newPage();
+  /** Geometry of every window, by kind: term, show, legal. */
+  const frames = () =>
+    tab.evaluate(() =>
+      Object.fromEntries(
+        [...document.querySelectorAll('[data-retro-window-id]')].map((win) => [
+          win.dataset.retroWindowId.split(':')[0],
+          {
+            x: win.offsetLeft,
+            y: win.offsetTop,
+            w: win.offsetWidth,
+            h: win.offsetHeight,
+          },
+        ]),
+      ),
+    );
+  const resizeTo = async (width, height) => {
+    await tab.setViewportSize({ width, height });
+    await tab.waitForTimeout(200);
+    const result = await frames();
+    const fits = Object.values(result).every(
+      ({ x, y, w, h }) =>
+        x >= 0 && y >= 0 && x + w <= width && y + h <= height,
+    );
+    return { fits, frames: result };
+  };
+  const drag = async (selector, dx, dy) => {
+    const box = await tab.locator(selector).boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await tab.mouse.move(x, y);
+    await tab.mouse.down();
+    await tab.mouse.move(x + dx, y + dy, { steps: 4 });
+    await tab.mouse.up();
+    await tab.waitForTimeout(200);
+  };
+  await tab.setViewportSize({ width: 1400, height: 900 });
+  await tab.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await tab.waitForFunction(() => window.__osReady === true);
+  await tab
+    .locator('[data-log-slug="graphql-enums-are-unsafe"]')
+    .dispatchEvent('dblclick');
+  await tab.waitForSelector(
+    '[data-retro-window-id^="show:"] .retro-terminal-show-title',
+  );
+  await tab
+    .locator('[data-open-legal="disclaimer"]')
+    .first()
+    .dispatchEvent('click');
+  await tab.waitForSelector('[data-retro-window-id="legal:disclaimer"]');
+  await tab.waitForTimeout(600);
+  const opened = await frames();
+  const small = await resizeTo(1000, 620);
+  const grown = await resizeTo(1400, 900);
+  check(
+    'windows keep the width that fits a smaller browser, and get their size back',
+    small.fits &&
+      small.frames.show.w === opened.show.w &&
+      small.frames.show.h < opened.show.h &&
+      small.frames.legal.w === opened.legal.w &&
+      small.frames.legal.h < opened.legal.h &&
+      same(grown.frames, opened),
+    JSON.stringify({ opened, small, grown }),
+  );
+
+  const toggleMaximize = async () => {
+    await tab
+      .locator('[data-retro-window-id^="show:"] .retro-terminal-titlebar')
+      .dispatchEvent('dblclick');
+    await tab.waitForTimeout(600);
+    return frames();
+  };
+  const maximized = await toggleMaximize();
+  await resizeTo(1000, 620);
+  await resizeTo(1400, 900);
+  const restored = await toggleMaximize();
+  check(
+    'a maximized window restores to its size after the browser shrinks and grows',
+    maximized.show.w > opened.show.w && same(restored, opened),
+    JSON.stringify({ opened, maximized, restored }),
+  );
+  await tab.keyboard.press('Escape');
+
+  // A post as narrow as it gets, at the right edge, and an archive moved away.
+  await drag('[data-retro-window-id^="show:"] .retro-terminal-resize', -900, 0);
+  await drag('[data-retro-window-id^="show:"] .retro-terminal-dots', 890, 0);
+  await drag('[data-retro-window-id="term"] .retro-terminal-dots', -60, -90);
+  const dragged = await frames();
+  const nudged = await resizeTo(1399, 900);
+  const squeezed = await resizeTo(1000, 620);
+  const back = await resizeTo(1400, 900);
+  check(
+    'windows the reader moved or resized stay so when the browser changes size',
+    dragged.show.w < 300 &&
+      dragged.show.x === opened.show.x + 890 &&
+      dragged.term.x === opened.term.x - 60 &&
+      dragged.term.y === opened.term.y - 90 &&
+      same(nudged.frames, dragged) &&
+      squeezed.fits &&
+      squeezed.frames.show.w === dragged.show.w &&
+      squeezed.frames.term.x === dragged.term.x &&
+      same(back.frames, dragged),
+    JSON.stringify({ dragged, nudged, squeezed, back }),
+  );
+  await tab.close();
+}
+
 // --- Archive-agent intro (fresh context: no seen key) ---
 const introContext = await browser.newContext({
   viewport: { width: 1400, height: 900 },
