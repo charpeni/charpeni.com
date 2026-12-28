@@ -222,33 +222,49 @@ function trackDrag(
   window.addEventListener('pointercancel', stop);
 }
 
+/** Pending returns to an idle label, by the element that shows it. */
+const labelResets = new WeakMap<Element, number>();
+
+/** Set a label, for two seconds when there is an idle one to return to. */
+function setLabel(
+  el: Element | null | undefined,
+  text: string,
+  idleText?: string,
+) {
+  if (!el) return;
+  clearTimeout(labelResets.get(el));
+  el.textContent = text;
+  if (idleText === undefined) return;
+  labelResets.set(
+    el,
+    window.setTimeout(() => {
+      el.textContent = idleText;
+    }, 2000),
+  );
+}
+
 function copyMarkdown(
   slug: string,
   hint: Element | null,
   button?: HTMLButtonElement,
 ) {
-  const setHint = (text: string) => {
-    if (hint) hint.textContent = text;
-  };
-  setHint('copying…');
-  if (button) {
-    button.disabled = true;
-    button.textContent = 'Copying';
-  }
+  const idleHint = 'c copy markdown · esc close';
+  setLabel(hint, 'copying…');
+  setLabel(button, 'Copying');
+  if (button) button.disabled = true;
   fetch(`/blog/${slug}.md`)
     .then((r) => (r.ok ? r.text() : Promise.reject(new Error('bad'))))
     .then((text) => navigator.clipboard.writeText(text))
     .then(() => {
-      setHint('copied to clipboard ✓');
-      if (button) button.textContent = 'Copied';
+      setLabel(hint, 'copied to clipboard ✓', idleHint);
+      setLabel(button, 'Copied', 'Copy');
     })
     .catch(() => {
-      setHint('copy failed — try again');
-      if (button) button.textContent = 'Retry';
+      setLabel(hint, 'copy failed — try again', idleHint);
+      setLabel(button, 'Retry', 'Copy');
     })
     .finally(() => {
       if (button) button.disabled = false;
-      setTimeout(() => setHint('c copy markdown · esc close'), 2000);
     });
 }
 
