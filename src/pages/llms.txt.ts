@@ -14,9 +14,10 @@ import type { CollectionEntry } from 'astro:content';
  * The canonical Markdown URL moves to /blog/{slug}.md; the legacy
  * /api/blog/{slug}.md URLs remain live for previously published copies.
  *
- * Every URL is written as a Markdown link in the llmstxt.org list form,
- * `- [name](url): notes`. That is what the format's parsers extract, and
- * what Lighthouse's llms.txt audit looks for; a bare URL is neither.
+ * Every URL is a Markdown link, and in the sections it has the llmstxt.org
+ * list form, `- [name](url): notes`. That is what the format's parsers
+ * extract, and what Lighthouse's llms.txt audit looks for; a bare URL is
+ * neither.
  *
  * The format keeps H2 sections for lists of links, so the guidance for agents
  * comes before the first one. It has no heading of its own because every H3 is
