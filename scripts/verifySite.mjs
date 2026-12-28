@@ -1188,7 +1188,8 @@ check(
     return (
       canvas.offsetHeight > shell.clientHeight &&
       scrollTop > 0 &&
-      shell.scrollTop === 0
+      shell.scrollTop === 0 &&
+      canvas.parentElement.scrollTop === 0
     );
   }),
 );
