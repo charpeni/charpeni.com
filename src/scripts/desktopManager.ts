@@ -348,6 +348,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     return top;
   }
 
+  /** Whether the top-most window is maximized. False when there is none. */
+  function isTopMaximized(): boolean {
+    return Boolean(topWindow()?.restoreGeom);
+  }
+
   /**
    * The bands the home window stays out of: down to the bottom of the profile
    * card, and up from the top of the footer. Measured rather than assumed,
@@ -792,7 +797,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const wasFocused = state.focusedId === win.id;
     if (wasFocused) state.focusedId = topWindow()?.id ?? null;
     render();
-    persistMaximized(topWindow()?.restoreGeom !== null);
+    persistMaximized(isTopMaximized());
     syncUrl('replace');
     if (wasFocused) {
       const top = state.focusedId ? winById(state.focusedId) : null;
@@ -817,7 +822,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       top.z = nextZ();
     }
     render();
-    persistMaximized(top?.restoreGeom !== null);
+    persistMaximized(isTopMaximized());
     syncUrl('replace');
     // Restore focus to whatever opened this window (e.g. the term-log row),
     // falling back to the new top window — important for keyboard users.
@@ -878,7 +883,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   // --- Client-opened window frames (twin of Window.astro) ---
   function buildFrame(id: string, title: string): Win {
     const initialGeom = defaultGeom(id);
-    const inheritMaximized = topWindow()?.restoreGeom !== null;
+    const inheritMaximized = isTopMaximized();
     const el = document.createElement('div');
     el.className = 'retro-terminal-window';
     el.dataset.retroWindowId = id;
