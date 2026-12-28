@@ -12,7 +12,7 @@
       "prs": 325,
       "commits": 733,
       "reviews": 85,
-      "months": [225, 176, 489, 168, 102, 259, 364, 222, 451, 539, 605, 557],
+      "months": [225, 176, 489, 168, 102, 259, 364, 222, 451, 539, 605, 559],
       "domains": [
         {
           "domain": "react",
@@ -30,7 +30,7 @@
       "repos": [
         {
           "repo": "public-apis/public-apis",
-          "stars": 506870,
+          "stars": 506872,
           "prs": 1,
           "domain": "other"
         },
@@ -102,7 +102,7 @@
         },
         {
           "repo": "get-bb/bb",
-          "stars": 7143,
+          "stars": 7144,
           "prs": 3,
           "domain": "other"
         },
@@ -1376,7 +1376,7 @@
         },
         {
           "repo": "sveltejs/svelte",
-          "stars": 90518,
+          "stars": 90517,
           "prs": 1,
           "domain": "react"
         },
