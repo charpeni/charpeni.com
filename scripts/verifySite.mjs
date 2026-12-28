@@ -1116,7 +1116,10 @@ check(
       .getContext('2d')
       .getImageData(0, 0, canvas.width / 2, canvas.height);
     return (
-      canvas.checkVisibility({ opacityProperty: true }) &&
+      canvas.checkVisibility({
+        opacityProperty: true,
+        visibilityProperty: true,
+      }) &&
       data.some((value) => value > 0)
     );
   }),
@@ -1138,7 +1141,7 @@ for (const [name, width, height, deviceScaleFactor] of [
 check(
   // A size + density change can go through an in-between grid, which is a
   // picture of its own. Painting the same grid twice in a row is the waste.
-  'wallpaper: repaints on size and density changes, never the same grid twice',
+  'wallpaper: repaints on size and density changes, without consecutive duplicates',
   wallpaperRuns.every(
     ([, { paints, fits }]) =>
       fits &&

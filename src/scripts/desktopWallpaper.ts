@@ -17,7 +17,7 @@ const canvas = document.querySelector<HTMLCanvasElement>(
 );
 const desktop = canvas?.closest('.retro-terminal-desktop');
 
-// Reader mode hides the desktop, and switching modes reloads the page.
+// Reader mode hides the wallpaper, and switching modes reloads the page.
 if (canvas && desktop && document.documentElement.dataset.reader !== 'true') {
   const months: number[] = JSON.parse(canvas.dataset.months ?? '[]');
   let painted = '';
