@@ -73,15 +73,35 @@ html:not([data-reader]) {
 .retro-terminal-desktop {
   position: absolute;
   inset: 0;
+  /* The wallpaper ends on a whole cell, just past the edge. Clip it here: the
+   * shell's `hidden` would still let a #heading link scroll to it. */
+  overflow: clip;
   background-color: #f4ecd8;
-  background-image: radial-gradient(circle, #d4c9a8 1px, transparent 1.5px);
-  background-size: 24px 24px;
-  background-position: 0 0;
   color: #2a2a2a;
   font-family:
     ui-monospace, 'SF Mono', 'Menlo', 'JetBrains Mono', 'Courier New', monospace;
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* Sized and drawn by scripts/desktopWallpaper.ts; it fades in because the
+ * script runs after the first paint. */
+.retro-terminal-wallpaper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  opacity: 0;
+  transition: opacity 0.4s ease-out;
+}
+.retro-terminal-wallpaper--drawn {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .retro-terminal-wallpaper {
+    transition: none;
+  }
 }
 
 .retro-terminal-crt {
@@ -151,6 +171,10 @@ html:not([data-reader]) {
     0 8px 22px rgba(42, 42, 42, 0.22);
 }
 .retro-terminal-launcher-label {
+  /* Paper under the text: the wallpaper's peaks reach this high. */
+  padding: 0 8px;
+  border: 1px solid #d4c9a8;
+  background: #fbf6e9;
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: lowercase;
@@ -168,6 +192,85 @@ html:not([data-reader]) {
   z-index: 2;
   box-shadow: 2px 3px 0 rgba(122, 113, 96, 0.18);
   transform-origin: left bottom;
+}
+
+/* Pre-hydration geometry: viewport-relative approximations of the exact
+ * utils/windowGeometry.ts formulas the manager applies as px on hydration
+ * (it drops the --ssr class). These must live here rather than in
+ * DesktopShell.astro's scoped <style>: Astro scopes that block to the
+ * shell's data-astro-cid attribute, which the Window.astro element never
+ * carries, so the rules silently never matched and every window painted
+ * at 0,0 content-sized until the script ran. Centring uses inset + auto
+ * margins instead of translate(-50%, -50%) because the spawn animation
+ * owns `transform` and would cancel the translate while it plays. The
+ * per-window qualifiers sit in :where() so they add no specificity and the
+ * phone layout further down (same specificity, later) still wins. */
+.retro-terminal-window--ssr {
+  inset: 0;
+  margin: auto;
+  width: min(80vw, calc(100vw - 40px));
+  height: min(80vh, 620px);
+}
+/* termGeom: min(80vw, fit-to-content width) — the fit width depends on the
+ * post titles, so DesktopShell.astro passes it as a custom property.
+ * Vertically it mirrors termVerticalGeom: the window fills the band between
+ * the profile card (--retro-term-top) and the footer (--retro-term-bottom),
+ * between 400px and 620px tall, and is centred only when that keeps it
+ * below the card. On short viewports the 400px floor wins and the window
+ * extends over the footer, down to 20px from the edge. When not even the
+ * 160px minimum fits below the card it moves up over it. The two bands are
+ * DEFAULT_TERM_INSETS in utils/windowGeometry.ts — keep them in sync
+ * (tests/ssrWindowGeometry.test.mjs checks). */
+.retro-terminal-window--ssr:where([data-retro-window-id='term']) {
+  --retro-term-top: 201px;
+  --retro-term-bottom: 106px;
+  --retro-term-h: clamp(
+    160px,
+    max(
+      calc(100vh - var(--retro-term-top) - var(--retro-term-bottom)),
+      min(400px, calc(100vh - var(--retro-term-top) - 20px))
+    ),
+    min(80vh, 620px)
+  );
+  width: min(80vw, calc(100vw - 40px), var(--retro-term-fit-w, 100vw));
+  height: var(--retro-term-h);
+  top: max(
+    20px,
+    min(
+      max(var(--retro-term-top), calc((100vh - var(--retro-term-h)) / 2)),
+      calc(100vh - var(--retro-term-h) - 20px)
+    )
+  );
+  bottom: auto;
+  margin-block: 0;
+}
+/* Up to 900px wide the card moves up and its links wrap onto a second line,
+ * and the footer sits lower. The manager measures the real card; these are
+ * the values it finds in the common case, so the window doesn't shift when
+ * it takes over. */
+@media (max-width: 900px) {
+  .retro-terminal-window--ssr:where([data-retro-window-id='term']) {
+    --retro-term-top: 204px;
+    --retro-term-bottom: 94px;
+  }
+}
+.retro-terminal-window--ssr:where([data-retro-window-id^='show:']),
+.retro-terminal-window--ssr:where([data-retro-window-id='github']) {
+  height: min(80vh, calc(100vh - 40px));
+}
+.retro-terminal-window--ssr:where([data-retro-window-id^='show:']) {
+  width: min(914px, calc(100vw - 48px));
+}
+.retro-terminal-window--ssr:where([data-retro-window-id='github']) {
+  width: min(860px, calc(100vw - 48px));
+}
+.retro-terminal-window--ssr:where([data-retro-window-id^='legal:']) {
+  width: min(740px, calc(100vw - 48px));
+  height: min(620px, 78vh);
+}
+.retro-terminal-window--ssr:where([data-retro-window-id='not-found']) {
+  width: min(620px, calc(100vw - 40px));
+  height: min(330px, calc(100vh - 48px));
 }
 .retro-terminal-window:focus {
   outline: none;
@@ -376,6 +479,9 @@ html:not([data-reader]) {
   font-weight: 700;
   font-size: 18px;
   line-height: 1.25;
+  /* The element is an h2 (crawler-visible hierarchy) — neutralize the UA
+     heading margin so it renders exactly like the div it used to be. */
+  margin: 0;
 }
 .retro-terminal-profile-email {
   font-weight: 400;
@@ -487,7 +593,6 @@ html:not([data-reader]) {
   }
   .retro-terminal-desktop {
     font-size: 12px;
-    background-size: 18px 18px;
   }
   .retro-terminal-crt {
     opacity: 0.72;
@@ -780,6 +885,176 @@ html:not([data-reader]) {
   white-space: nowrap;
 }
 
+/* GitHub contributions timeline window ("timeline × branches"): per-year
+ * sections on a rail, domain chips in the blog's branch-tag colors, repos
+ * ranked by stars. The "+n more" rows use native <details> so the adopted
+ * partial needs no script. */
+.retro-terminal-gh-window {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  background: #fbf6e9;
+}
+.retro-terminal-gh-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 14px 10px 6px;
+}
+.retro-terminal-gh-year {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+}
+.retro-terminal-gh-rail {
+  position: relative;
+}
+.retro-terminal-gh-rail::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #d8c7a6;
+}
+.retro-terminal-gh-year:first-child .retro-terminal-gh-rail::before {
+  top: 14px;
+}
+.retro-terminal-gh-orb {
+  position: absolute;
+  left: 4px;
+  top: 10px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.retro-terminal-gh-body {
+  min-width: 0;
+  padding: 6px 4px 16px;
+}
+.retro-terminal-gh-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  font-size: 13px;
+}
+.retro-terminal-gh-tag {
+  font-weight: 700;
+}
+.retro-terminal-gh-stat {
+  color: #2a2a2a;
+  font-weight: 600;
+}
+.retro-terminal-gh-months {
+  margin-left: auto;
+  color: #b45309;
+  font-size: 12px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+.retro-terminal-gh-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin: 4px 0 7px;
+}
+.retro-terminal-gh-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #d8c7a6;
+  border-radius: 999px;
+  padding: 1px 9px;
+  color: var(--gh-c);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.retro-terminal-gh-chip i {
+  color: #7a7160;
+  font-style: normal;
+  font-weight: 400;
+}
+.retro-terminal-gh-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--gh-c);
+}
+.retro-terminal-gh-repo {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  gap: 10px;
+  padding: 3px 6px;
+  border-radius: 2px;
+  color: #2a2a2a;
+  text-decoration: none;
+}
+.retro-terminal-gh-repo:hover {
+  background: #f7ead0;
+}
+.retro-terminal-gh-stars {
+  color: #b45309;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+.retro-terminal-gh-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.retro-terminal-gh-count {
+  color: #7a7160;
+  white-space: nowrap;
+}
+.retro-terminal-gh-more summary {
+  padding: 3px 6px 0 88px;
+  color: #7a7160;
+  font-size: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.retro-terminal-gh-more summary::-webkit-details-marker {
+  display: none;
+}
+.retro-terminal-gh-more summary:hover {
+  color: #b45309;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.retro-terminal-gh-caret {
+  display: inline-block;
+  transition: transform 0.12s ease;
+}
+.retro-terminal-gh-more[open] .retro-terminal-gh-caret {
+  transform: rotate(90deg);
+}
+.retro-terminal-gh-tail {
+  padding: 3px 6px 0 88px;
+  color: #7a7160;
+  font-size: 12px;
+}
+.retro-terminal-gh-footer {
+  margin: 8px 0 4px 26px;
+  border-top: 1px solid #eadfc9;
+  padding-top: 8px;
+  color: #7a7160;
+  font-size: 11px;
+}
+.retro-terminal-gh-footer a {
+  color: #b45309;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .retro-terminal-legal-window {
   flex: 1;
   min-height: 0;
@@ -886,10 +1161,6 @@ html:not([data-reader]) {
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
-.retro-terminal-comments iframe {
-  color-scheme: light;
-}
-
 /* resize handle */
 .retro-terminal-resize {
   position: absolute;
@@ -924,6 +1195,10 @@ html:not([data-reader]) {
 .retro-terminal-prose h3,
 .retro-terminal-prose h4 {
   color: #2a2a2a;
+}
+/* Focused by script when a link names it, not a control: no focus ring. */
+.retro-terminal-prose .content-header:focus {
+  outline: none;
 }
 .retro-terminal-prose a {
   color: #b45309;
@@ -1386,6 +1661,18 @@ html:not([data-reader]) {
   pointer-events: none;
 }
 
+/* Too short for the home window to reach its 400px minimum below the profile
+ * card (201px band + 400px + 20px margin, see termVerticalGeom). The agent
+ * transcript would take most of what is left, or all of it: drop it, as the
+ * phone layout does, and keep the room for the posts. */
+@media (max-height: 620px) {
+  .retro-terminal-window[data-retro-window-id='term'] .retro-terminal-agent,
+  .retro-terminal-window[data-retro-window-id='term']
+    .retro-terminal-prompt-meta {
+    display: none;
+  }
+}
+
 /* Final responsive overrides must stay last so they win over component sections above. */
 @media (max-width: 900px) {
   .retro-terminal-titlebar {
@@ -1429,6 +1716,15 @@ html:not([data-reader]) {
   .retro-terminal-shell,
   .retro-terminal-desktop {
     height: 100dvh;
+  }
+  /* Reading a post is the one fullscreen, chrome-free view on phones —
+     hide the reader-mode pill there so nothing floats over the article.
+     It returns as soon as the post window closes (the term and legal
+     views keep it). The --show-active class is maintained by render()
+     in desktopManager.ts; :has() would work but the Tailwind/Lightning
+     CSS pipeline strips it from the bundle. */
+  .retro-terminal-desktop--show-active .retro-terminal-exit {
+    display: none;
   }
   .retro-terminal-profile-icon {
     display: none;
@@ -1701,21 +1997,35 @@ html:not([data-reader]) {
     padding-left: max(10px, env(safe-area-inset-left));
     padding-right: env(safe-area-inset-right);
   }
+  /* Stamp-style copy button. Explicit centering matters: the button
+     computes to display:flex here, which otherwise pins the label to the
+     box's top-left corner. */
   .retro-terminal-copy-mobile {
-    min-width: 68px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    align-self: start;
+    min-width: 80px;
     min-height: 44px;
     padding: 0 12px;
     border: 1px solid #b45309;
     background: #fffaf0;
     color: #9a4f00;
     font: inherit;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    box-shadow: 2px 2px 0 rgba(122, 113, 96, 0.16);
     cursor: pointer;
   }
   .retro-terminal-copy-mobile:hover,
   .retro-terminal-copy-mobile:focus-visible {
     background: #f7ead0;
+  }
+  .retro-terminal-copy-mobile:active {
+    transform: translate(1px, 1px);
+    box-shadow: none;
   }
   .retro-terminal-copy-mobile:disabled {
     cursor: wait;
@@ -1741,10 +2051,50 @@ html:not([data-reader]) {
   .retro-terminal-resize {
     display: none;
   }
+  /* The post window's footer duplicates the header's refs line and lists
+     keyboard-only shortcuts — dead weight on touch. Drop it and give the
+     article the room; extra bottom padding keeps the last lines clear of
+     the floating reader-mode pill. */
+  .retro-terminal-window[data-retro-window-id^='show:']
+    .retro-terminal-status {
+    display: none;
+  }
+  .retro-terminal-window[data-retro-window-id^='show:']
+    .retro-terminal-show-scroll {
+    padding-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
+  }
+  /* Legal/404 windows keep their one-line status but lose the esc/drag
+     hints that don't exist on touch. */
+  .retro-terminal-window[data-retro-window-id^='legal:']
+    .retro-terminal-status-hint,
+  .retro-terminal-window[data-retro-window-id='not-found']
+    .retro-terminal-status-hint {
+    display: none;
+  }
   .retro-terminal-prs-toolbar {
     align-items: flex-start;
     flex-direction: column;
     padding: 10px;
+  }
+  /* contributions window on touch: hide the esc/drag hint, drop the sparkline
+     (no room next to the year head), and let repo names wrap. */
+  .retro-terminal-window[data-retro-window-id='github']
+    .retro-terminal-status-hint {
+    display: none;
+  }
+  .retro-terminal-gh-months {
+    display: none;
+  }
+  .retro-terminal-gh-repo {
+    grid-template-columns: 56px 1fr auto;
+  }
+  .retro-terminal-gh-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .retro-terminal-gh-more summary,
+  .retro-terminal-gh-tail {
+    padding-left: 6px;
   }
   .retro-terminal-prs-row {
     grid-template-columns: 48px 1fr;
@@ -1765,6 +2115,90 @@ html:not([data-reader]) {
   .retro-terminal-desktop--profile-open
     .retro-terminal-window[data-retro-window-id='term'] {
     top: 176px;
+  }
+}
+
+/* Printing. On screen the desktop is a fixed, clipped viewport whose windows
+ * scroll inside, so paper only got the first screenful. Print the focused
+ * window alone, as a document that flows over as many pages as it needs.
+ * Comes after the phone layout, which also matches narrow paper. */
+@media print {
+  .retro-terminal-shell,
+  .retro-terminal-desktop {
+    position: static;
+    height: auto;
+    overflow: visible;
+    background: none;
+  }
+  .retro-terminal-wallpaper,
+  .retro-terminal-crt,
+  .retro-terminal-profile-toggle,
+  .retro-terminal-profile-icon,
+  .retro-terminal-desktop:not(.retro-terminal-desktop--empty)
+    .retro-terminal-profile,
+  .retro-terminal-footer,
+  .retro-terminal-launcher,
+  .retro-terminal-exit,
+  .retro-terminal-window:not(.retro-terminal-window--active),
+  .retro-terminal-titlebar,
+  .retro-terminal-window .retro-terminal-status,
+  .retro-terminal-resize,
+  .retro-terminal-window--active .retro-terminal-copy-mobile,
+  .retro-terminal-prose .copy-code-button,
+  .retro-terminal-comments {
+    display: none;
+  }
+  .retro-terminal-window--active {
+    position: static;
+    display: block;
+    /* The manager sizes windows with inline styles. */
+    width: auto !important;
+    height: auto !important;
+    min-width: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    animation: none;
+  }
+  .retro-terminal-show-scroll,
+  .retro-terminal-legal-window,
+  .retro-terminal-content,
+  .retro-terminal-prs-window,
+  .retro-terminal-prs-list,
+  .retro-terminal-gh-window,
+  .retro-terminal-gh-scroll {
+    display: block;
+    overflow: visible;
+    background: none;
+  }
+  /* The phone layout keeps room at the end for the reader-mode button, which
+   * could fill a last page with nothing on it. */
+  .retro-terminal-window--active[data-retro-window-id]
+    .retro-terminal-show-scroll {
+    padding-bottom: 0;
+  }
+  /* Paper can't scroll sideways or show a full title elsewhere: wrap what the
+   * screen clips. */
+  .retro-terminal-prose pre code,
+  .retro-terminal-prose .twoslash-meta-line {
+    width: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* Their label straddles the top border, where a page break would slice it:
+   * keep the box whole and the label inside. */
+  .retro-terminal-prose [data-callout],
+  .series-stack {
+    break-inside: avoid;
+  }
+  .retro-terminal-prose .callout-title,
+  .series-stack .series-stack-stamp {
+    top: 0;
+  }
+  .retro-terminal-msg,
+  .retro-terminal-gh-name,
+  .retro-terminal-prs-title {
+    white-space: normal;
   }
 }
 
@@ -1939,4 +2373,44 @@ html:not([data-reader]) a.series-stack-title:hover {
 }
 html:not([data-reader]) .series-stack-current .series-stack-title {
   font-weight: 700;
+}
+
+/* Mermaid gitGraph diagrams on cream paper: the window's background behind
+ * hollow commits, and main in the skin's ink instead of reader gray. */
+html:not([data-reader]) .mermaid-diagram {
+  --mermaid-bg: #fbf6e9;
+  --mermaid-guide: rgba(122, 113, 96, 0.38);
+  --mermaid-label: #fbf6e9;
+  --mermaid-git0: #7a7160;
+}
+
+/* <LockfileVisibility /> on cream paper: square corners, the skin's ink
+ * border and offset shadow, a "$ cat source"-style head bar, and the active
+ * tab in the titlebar orange. Structure and motion live in app.css. */
+html:not([data-reader]) .fragment-demo,
+html:not([data-reader]) .lockfile-vis {
+  --lv-surface: #fbf6e9;
+  --lv-head-bg: #f4ecd8;
+  --lv-border: #2a2a2a;
+  --lv-ink: #2a2a2a;
+  --lv-strong: #1c1913;
+  --lv-muted: #7a7160;
+  --lv-faint: #a89b7e;
+  --lv-guide: #7a7160;
+  --lv-alert: #3b6db8;
+  --lv-danger: #a8443a;
+  --lv-code: #9a4f00;
+  --lv-redact: #d4c9a8;
+  --lv-tab-border: #d4c9a8;
+  --lv-tab-on-bg: #b45309;
+  --lv-tab-on-ink: #fbf6e9;
+  --lv-tab-on-border: #2a2a2a;
+  --lv-radius: 0;
+  --lv-tab-radius: 0;
+  --lv-tag-radius: 0;
+  --lv-shadow: 2px 3px 0 rgba(122, 113, 96, 0.16);
+  --lv-font: inherit;
+}
+html:not([data-reader]) .lockfile-vis .lv-redact {
+  border-radius: 0;
 }

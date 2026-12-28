@@ -1,0 +1,127 @@
+---
+title: 'Adopting Fragment Masking One Component at a Time'
+publishedAt: '2026-12-16T13:00:00Z'
+summary: "I first tried to enable fragment masking at Shortcut in 2023. A year later, I closed my draft PR. Here's what I did differently this time around."
+tags: ['graphql', 'apollo-client', 'typescript']
+series: 'Fragment Masking'
+---
+
+Back in 2023, I migrated [Shortcut](https://shortcut.com) to [GraphQL Code Generator's client preset](https://the-guild.dev/graphql/codegen/plugins/presets/preset-client). The preset came with [fragment masking](/blog/why-i-want-my-graphql-client-to-hide-data-i-just-fetched) enabled by default, so naturally, one of the first things I did was disable it.
+
+A week later, I opened a draft PR to enable it.
+
+A year later, a coworker asked me if we still needed to keep that PR open. I replied "Don't twist the knife 😭" and closed it.
+
+## My first attempt
+
+We were already colocating GraphQL fragments with our React components. I figured I'd enable fragment masking, regenerate our types and see what TypeScript had to say about it.
+
+I had about a thousand TypeScript errors, so I [opened an issue on GraphQL Code Generator](https://github.com/dotansimha/graphql-code-generator/issues/9075) asking for a way to adopt fragment masking incrementally.
+
+What I wanted was pretty similar to what I [wrote about a few months later with Betterer](/blog/enforce-best-practices-incrementally-with-betterer). If you and I are working on two completely unrelated features, why do I have to migrate your components before I can use fragment masking in mine?
+
+I ended up implementing a utility type locally that would recursively expand the fragment references in a query. That way, I could keep the existing types for the queries I hadn't gotten around to migrating yet. I [opened a PR on GraphQL Code Generator](https://github.com/dotansimha/graphql-code-generator/pull/9380) with that implementation. It's still open as I'm writing this.
+
+## Three years later
+
+In the meantime, [Apollo Client 3.12 introduced data masking](https://www.apollographql.com/blog/more-resilient-code-with-data-masking-in-apollo-client-3-12).
+
+This time around, I asked an agent to try three things locally before touching the app.
+
+<table>
+  <thead>
+    <tr>
+      <th scope="col">Experiment</th>
+      <th scope="col">TypeScript errors</th>
+      <th scope="col">Files</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Generate masked types</td>
+      <td>1,622</td>
+      <td>286</td>
+    </tr>
+    <tr>
+      <td>Clean up a duplicate spread and fixtures first</td>
+      <td>1,013</td>
+      <td>276</td>
+    </tr>
+    <tr>
+      <td>
+        Start over with <code>@unmask</code> on every spread
+      </td>
+      <td>117</td>
+      <td>46</td>
+    </tr>
+  </tbody>
+</table>
+
+Of those 1,622 errors, **602 came from report snapshots**. Before touching a single React component, I'd look at how you're typing your fixtures.
+
+A mock GraphQL server has to return the data for the entire query, including the fields selected by the nested fragments. We'd been using the same type for what our mock server returns and what a component gets back from `useQuery`. Up until now, that worked out pretty well for us!
+
+We ended up with a `ServerResultOf<typeof MyQuery>` utility for those mocks. Three years later, I was back to recursively expanding fragment references. At least this time I knew where I wanted to stop using that type. I don't want to see `ServerResultOf` in a component's props.
+
+## Why would I enable masking to then unmask everything?
+
+Apollo's `dataMasking` option applies to the whole client. Fortunately, you can opt out **on a fragment spread**. Let's say we have two places where we display a Story's name. One is a list that still reads `story.name` directly, and the other is a breadcrumb I'd like to migrate.
+
+```graphql
+fragment StoryName on Story {
+  name
+}
+
+query GetStories {
+  stories {
+    id
+    ...StoryName @unmask
+  }
+}
+
+query GetSubtask {
+  subtask {
+    parentStory {
+      id
+      ...StoryName
+    }
+  }
+}
+```
+
+Both queries fetch the name. The list can keep reading `story.name`. The component querying for the subtask can pass the parent Story down to `<Breadcrumb />`, which will read the name using Apollo's `useFragment`.
+
+Once the list is ready, I can remove that one `@unmask`. I don't have to change the fragment definition or track down every other component using it.
+
+Apollo also supports `@unmask(mode: "migrate")`, which gives you a warning in development when you access a field that would otherwise be masked. They even have [a codemod to get you started](https://www.apollographql.com/docs/react/v3/data/fragments#incremental-adoption-in-an-existing-application).
+
+## About those remaining 117 errors
+
+I would've expected that last row to be 0. Exposing all the fields still left us with a bunch of errors about a property called `' $fragmentName'` (yes, there's a space in there).
+
+We had components accepting the result of a specific fragment as a prop. Two fragments could select the exact same fields and still have different names. Once we generated masked types, TypeScript knew about those names too.
+
+```typescript twoslash
+// @errors: 2345
+type Row = { name: string; ' $fragmentName'?: 'RowFragment' };
+type Card = { name: string; ' $fragmentName'?: 'CardFragment' };
+
+declare const story: Row;
+declare function displayName(story: Card): string;
+
+displayName(story);
+```
+
+Here, I'd happily take a `{ name: string }`. For components that needed quite a few more fields, we kept deriving their props from the fragment and omitted the top-level `' $fragmentName'` property. We kept the nested fragment references intact.
+
+## Where I'd start
+
+I'd pick a component small enough that I can tell you exactly what should happen when I update a single field in the cache. For us, that was the subtask breadcrumb.
+
+We wrote a test that rendered a subtask, renamed its parent Story in Apollo's cache and checked that the breadcrumb updated. We also checked what the component calling `useQuery` had access to. It got the parent's ID and `__typename`. It never got its name.
+
+That gave me a working example to point the agent at for the next few PRs.
+
+[Apollo recommends enabling masking early](https://www.apollographql.com/docs/react/v3/data/fragments#incremental-adoption-in-an-existing-application). We did it a little differently. We split the migration into 15 stacked PRs. The 11th enables masked types and turns on masking in our shared test client. We can merge the first 14 and still decide when to roll out the last one, which enables masking in the app.
+
+If you were to look at our [GraphQL Code Generator configuration](/blog/why-we-set-fragmentmasking-to-false-to-enable-data-masking) after all of this, you'd still see `fragmentMasking: false`.

@@ -3,7 +3,7 @@ import '@shikijs/twoslash/style-rich.css';
 import 'rehype-callouts/theme/obsidian';
 
 import Enhancer from '@/components/Enhancer.astro';
-import { SITE_URL } from '@/utils/postMeta';
+import { getResponsiveImage, SITE_URL } from '@/utils/postMeta';
 import { personLd, websiteLd } from '@/utils/structuredData';
 import '@/styles/app.css';
 
@@ -39,6 +39,9 @@ const {
   structuredData = [],
   markdownUrl,
 } = Astro.props;
+
+const imagePath = image.startsWith(SITE_URL) ? image.slice(SITE_URL.length) : image;
+const imageDimensions = getResponsiveImage(imagePath);
 
 // Strip query/hash and the on-disk `.html` (build.format 'file') so
 // canonicals match the clean URLs Vercel serves.
@@ -154,8 +157,8 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
     <meta property="og:description" content={description} />
     <meta property="og:title" content={title} />
     <meta property="og:image" content={image} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
+    <meta property="og:image:width" content={String(imageDimensions?.width ?? 1200)} />
+    <meta property="og:image:height" content={String(imageDimensions?.height ?? 630)} />
     <meta property="og:image:alt" content={title} />
 
     <meta name="twitter:card" content="summary_large_image" />
@@ -231,14 +234,16 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
       href="/blog/rss.xml"
     />
 
-    <script
-      is:inline
-      defer
-      src="https://pirsch.charpeni.com/static/files/pa.js"
-      id="pianjs"
-      data-hit-endpoint="https://pirsch.charpeni.com/p/pv"
-      data-event-endpoint="https://pirsch.charpeni.com/p/e"
-      data-session-endpoint="https://pirsch.charpeni.com/p/s"></script>
+    {
+      import.meta.env.PROD && (
+        <script
+          is:inline
+          defer
+          crossorigin="anonymous"
+          src="https://insightflare.charpeni.com/script.js?siteId=5db13e79-16ef-4175-9171-47fa27e6cf43"
+        ></script>
+      )
+    }
 
     {/*
       Progressive-enhancement fallback. The terminal desktop is a JS
@@ -278,7 +283,7 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
           position: static !important;
           transform: none !important;
           width: auto !important;
-          max-width: 62rem !important;
+          max-width: min(100%, 62rem) !important;
           min-width: 0 !important;
           height: auto !important;
           min-height: 0 !important;

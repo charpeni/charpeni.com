@@ -88,6 +88,22 @@ check(
   }),
 );
 check(
+  // The card and the footer sit on the desktop behind every window, so the
+  // home window has to open in the band between them.
+  'term window opens clear of the profile card and the footer',
+  await page.evaluate(() => {
+    const [term, card, footer] = [
+      '[data-retro-window-id="term"]',
+      '.retro-terminal-profile',
+      '.retro-terminal-footer',
+    ].map((selector) => document.querySelector(selector));
+    return (
+      term.offsetTop >= card.offsetTop + card.offsetHeight &&
+      term.offsetTop + term.offsetHeight <= footer.offsetTop
+    );
+  }),
+);
+check(
   `term log lists all ${POST_COUNT} posts with graph svg + hashes`,
   (await page.locator('[data-log-index]').count()) === POST_COUNT &&
     (await page.locator('.retro-terminal-graph').count()) === POST_COUNT &&
@@ -127,6 +143,35 @@ check(
     before,
   ),
 );
+
+// A modified click on an archive row is the browser's: it opens the post in
+// a new tab and neither selects the row nor opens a window in place.
+{
+  const cursorBefore = await page.evaluate(
+    () => document.querySelector('.retro-terminal-row--selected')?.dataset.logIndex,
+  );
+  const [tab] = await Promise.all([
+    context.waitForEvent('page', { timeout: 5000 }).catch(() => null),
+    page.click('[data-log-index="3"] .retro-terminal-msg', {
+      modifiers: ['ControlOrMeta'],
+    }),
+  ]);
+  const slug = await page.getAttribute('[data-log-index="3"]', 'data-log-slug');
+  check(
+    'Ctrl/Cmd+click on an archive row opens the post in a new tab',
+    tab !== null &&
+      new URL(tab.url()).pathname === `/blog/${slug}` &&
+      (await page.evaluate(
+        (expectedCursor) =>
+          location.pathname === '/' &&
+          !document.querySelector('[data-retro-window-id^="show:"]') &&
+          document.querySelector('.retro-terminal-row--selected')?.dataset
+            .logIndex === expectedCursor,
+        cursorBefore,
+      )),
+  );
+  await tab?.close();
+}
 
 // Keyboard: ArrowDown then Enter opens the second post as a window.
 await page.keyboard.press('ArrowDown');
@@ -173,6 +218,29 @@ check(
   }),
 );
 check(
+  'client-opened post window scrolls from the keyboard (Space, PageDown)',
+  await (async () => {
+    const scrollTop = () =>
+      page.evaluate(
+        () =>
+          document.querySelector(
+            '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
+          ).scrollTop,
+      );
+    await page.evaluate(() => {
+      document.querySelector(
+        '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
+      ).scrollTop = 0;
+    });
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(400);
+    const afterSpace = await scrollTop();
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(400);
+    return afterSpace > 0 && (await scrollTop()) > afterSpace;
+  })(),
+);
+check(
   'terminal-opened window: copy buttons injected + Giscus embed added',
   await page.evaluate(() => {
     const win = document.querySelector('[data-retro-window-id^="show:"]');
@@ -205,17 +273,18 @@ check(
 check(
   'F6 cycles focus to another window; Shift+F6 returns',
   await (async () => {
-    const first = await page.evaluate(
-      () => document.activeElement?.dataset?.retroWindowId,
-    );
+    // Focus lands on the window's scroller, so resolve the window from it.
+    const focusedWindow = () =>
+      page.evaluate(
+        () =>
+          document.activeElement?.closest('[data-retro-window-id]')?.dataset
+            .retroWindowId,
+      );
+    const first = await focusedWindow();
     await page.keyboard.press('F6');
-    const second = await page.evaluate(
-      () => document.activeElement?.dataset?.retroWindowId,
-    );
+    const second = await focusedWindow();
     await page.keyboard.press('Shift+F6');
-    const third = await page.evaluate(
-      () => document.activeElement?.dataset?.retroWindowId,
-    );
+    const third = await focusedWindow();
     return first && second && first !== second && third === first;
   })(),
 );
@@ -268,6 +337,63 @@ check(
   }),
 );
 
+// --- Enter acts on what has focus, not always on the selected post ---
+{
+  const tab = await context.newPage();
+  const openHome = async () => {
+    await tab.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await tab.waitForFunction(() => window.__osReady === true);
+  };
+  const pathAfterEnter = async () => {
+    await tab.keyboard.press('Enter');
+    await tab.waitForTimeout(600);
+    return tab.evaluate(() => location.pathname);
+  };
+
+  await openHome();
+  await tab.locator('[data-open-legal="disclaimer"]').focus();
+  check(
+    'Enter on a desktop link follows that link',
+    (await pathAfterEnter()) === '/disclaimer',
+  );
+
+  await openHome();
+  await tab.locator('[data-log-index="0"]').focus();
+  await tab.keyboard.press('Tab');
+  await tab.keyboard.press('Tab');
+  const row = await tab.evaluate(() => {
+    const el = document.activeElement;
+    return {
+      path: el?.getAttribute('href'),
+      index: el?.dataset.logIndex,
+      selected: el?.getAttribute('aria-current') === 'true',
+    };
+  });
+  check(
+    'Tab moves the selection along with the focus',
+    row.index === '2' && row.selected,
+    JSON.stringify(row),
+  );
+  const [newTab] = await Promise.all([
+    context.waitForEvent('page', { timeout: 5000 }).catch(() => null),
+    tab.keyboard.press('ControlOrMeta+Enter'),
+  ]);
+  check(
+    'Ctrl/Cmd+Enter on a row opens the post in a new tab only',
+    newTab !== null &&
+      new URL(newTab.url()).pathname === row.path &&
+      (await tab.evaluate(() => location.pathname)) === '/' &&
+      (await tab.locator('[data-retro-window-id^="show:"]').count()) === 0,
+  );
+  await newTab?.close();
+  await tab.bringToFront();
+  check(
+    'Enter on a row reached with Tab opens that row',
+    (await pathAfterEnter()) === row.path,
+  );
+  await tab.close();
+}
+
 // --- Deep link: server-rendered show window ---
 const page2 = await context.newPage();
 page2.setDefaultTimeout(90_000);
@@ -292,7 +418,234 @@ check(
   'copy buttons injected into article code blocks',
   (await page2.locator('.code-block .copy-code-button').count()) > 0,
 );
+// A deep link starts with focus on <body>: the first scroll key has to reach
+// the post, and the first Tab has to enter its window (not the links behind).
+check(
+  'deep link: the post scrolls from the keyboard with nothing focused',
+  await (async () => {
+    await page2.keyboard.press('PageDown');
+    await page2.waitForTimeout(400);
+    return page2.evaluate(
+      () =>
+        document.querySelector(
+          '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
+        ).scrollTop > 0,
+    );
+  })(),
+);
+await page2.reload({ waitUntil: 'networkidle' });
+await page2.waitForFunction(() => window.__osReady === true);
+await page2.keyboard.press('Tab');
+check(
+  'deep link: the first Tab enters the post window',
+  await page2.evaluate(
+    () =>
+      document.activeElement?.closest('[data-retro-window-id]')?.dataset
+        .retroWindowId === 'show:be-careful-with-javascript-default-parameters',
+  ),
+);
+// The manager keeps the tab title in sync with the focused window. On load
+// that must not change the title the server sent, whatever the page.
+const servedTitles = {};
+for (const path of [
+  '/',
+  '/tags/react',
+  '/contributions',
+  '/contact',
+  '/disclaimer',
+  '/privacy-policy',
+  '/blog/graphql-enums-are-unsafe',
+]) {
+  const served = await page2.evaluate(async (url) => {
+    const html = await (await fetch(url)).text();
+    return new DOMParser().parseFromString(html, 'text/html').title;
+  }, `${BASE}${path}`);
+  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+  await page2.waitForFunction(() => window.__osReady === true);
+  const title = await page2.title();
+  check(`${path} keeps its own tab title`, title === served, title);
+  servedTitles[path] = served;
+}
+// The latest-PRs window opens without changing the URL, so the title stays.
+// Closing it focuses the window behind it, whose URL and title come back.
+for (const [path, behind] of [
+  ['/contributions', '/contributions'],
+  ['/tags/react', '/'],
+]) {
+  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+  await page2.waitForFunction(() => window.__osReady === true);
+  const seen = async () => [
+    await page2.evaluate(() => location.pathname),
+    await page2.title(),
+  ];
+  await page2.evaluate(() => document.querySelector('[data-open-prs]').click());
+  await page2.waitForSelector(
+    '.retro-terminal-window--active[data-retro-window-id="latest-prs"]',
+  );
+  const opened = await seen();
+  await page2.keyboard.press('Escape');
+  const closed = await seen();
+  check(
+    `opening and closing latest PRs on ${path} keeps the title on the URL`,
+    JSON.stringify([opened, closed]) ===
+      JSON.stringify([
+        [path, servedTitles[path]],
+        [behind, servedTitles[behind]],
+      ]),
+    JSON.stringify([opened, closed]),
+  );
+}
 await page2.close();
+
+// A link to a heading of another post opens that post at the heading, in a
+// window next to the current one.
+{
+  const from = '/blog/stop-using-yarn-classic';
+  const post =
+    '/blog/protecting-against-compromised-packages-with-minimum-release-age';
+  const tab = await context.newPage();
+  const openSource = async () => {
+    await tab.goto(`${BASE}${from}`, { waitUntil: 'networkidle' });
+    await tab.waitForFunction(() => window.__osReady === true);
+  };
+  const clickLink = (id) =>
+    tab.click(`.retro-terminal-window--active a[href="${post}#${id}"]`);
+  /** Hold a post's content back until the returned function is called. */
+  const holdContent = async (path = post) => {
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await tab.route(
+      `**${path}/content`,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    return release;
+  };
+  const contentLoaded = (id) =>
+    tab
+      .locator(`[data-window-content] #${id}`)
+      .waitFor({ state: 'attached', timeout: 10_000 })
+      .catch(() => {});
+  const isAtHeading = async (id, content = '[data-window-content]') => {
+    // The reveal is synchronous once the content is in; leave room for a frame.
+    await tab.waitForTimeout(300);
+    return tab.evaluate((heading) => {
+      const win = document.querySelector('.retro-terminal-window--active');
+      const target = win.querySelector(heading);
+      const scroller = win.querySelector('.retro-terminal-show-scroll');
+      return (
+        target !== null &&
+        scroller.scrollTop > 0 &&
+        Math.abs(
+          target.getBoundingClientRect().top -
+            scroller.getBoundingClientRect().top,
+        ) < 40
+      );
+    }, `${content} #${id}`);
+  };
+  const currentUrl = () =>
+    tab.evaluate(() => location.pathname + location.hash);
+  const sourceWindow = tab.locator(
+    `[data-retro-window-id="show:${from.slice('/blog/'.length)}"]`,
+  );
+
+  await openSource();
+  await clickLink('yarn-berry');
+  await contentLoaded('yarn-berry');
+  check(
+    'a post link with a #heading opens the post scrolled to that heading',
+    (await isAtHeading('yarn-berry')) &&
+      (await currentUrl()) === `${post}#yarn-berry` &&
+      (await sourceWindow.count()) === 1,
+  );
+
+  await openSource();
+  let release = await holdContent();
+  await clickLink('yarn-berry');
+  await tab.keyboard.press('Escape');
+  await clickLink('pnpm');
+  release();
+  await contentLoaded('pnpm');
+  check(
+    'a post closed while loading opens again, at the heading asked for last',
+    (await isAtHeading('pnpm')) && (await currentUrl()) === `${post}#pnpm`,
+  );
+
+  // Behind another window on the desktop, it scrolls without waiting for focus.
+  await openSource();
+  release = await holdContent();
+  await clickLink('yarn-berry');
+  await tab.goBack();
+  release();
+  await contentLoaded('yarn-berry');
+  const scrollBehind = await tab
+    .locator(
+      `[data-retro-window-id="show:${post.slice('/blog/'.length)}"] .retro-terminal-show-scroll`,
+    )
+    .evaluate((el) => el.scrollTop, null, { timeout: 5_000 })
+    .catch(() => 0);
+  await tab.keyboard.press('Escape');
+  check(
+    'a post that loads behind another window is already at its #heading',
+    scrollBehind > 0 && (await isAtHeading('yarn-berry')),
+  );
+
+  // On phones only the focused window is displayed, so a post that finishes
+  // loading behind another one can't be scrolled until it comes to the front.
+  await tab.setViewportSize({ width: 390, height: 844 });
+  for (const [how, bringToFront] of [
+    ['Forward', () => tab.goForward()],
+    ['closing the other post', () => tab.keyboard.press('Escape')],
+  ]) {
+    await openSource();
+    release = await holdContent();
+    await clickLink('yarn-berry');
+    await tab.goBack();
+    release();
+    await contentLoaded('yarn-berry');
+    await bringToFront();
+    check(
+      `a post that loaded in the background is at its #heading after ${how}`,
+      (await isAtHeading('yarn-berry')) &&
+        (await currentUrl()) === `${post}#yarn-berry`,
+    );
+  }
+
+  // Posts with Sandpack editors replace the page instead, and have to land on
+  // the heading as well, here after another post was in front for a while. No
+  // post links to a heading of one yet, so point an existing link at it.
+  const sandpackPost = '/blog/dont-blindly-use-usetransition-everywhere';
+  await openSource();
+  release = await holdContent(sandpackPost);
+  await tab.evaluate(
+    ([href, to]) =>
+      document.querySelector(`.prose a[href="${href}"]`).setAttribute('href', to),
+    [`${post}#yarn-berry`, `${sandpackPost}#better-solutions`],
+  );
+  await tab.click(`.prose a[href^="${sandpackPost}"]`);
+  await tab.goBack();
+  await tab.keyboard.press('Escape');
+  const pageLoad = tab.waitForEvent('load', { timeout: 10_000 }).then(
+    () => true,
+    () => false,
+  );
+  release();
+  const loadedAsPage = await pageLoad;
+  await tab.waitForFunction(() => window.__osReady === true);
+  check(
+    'a Sandpack post that loads as a full page is at its #heading too',
+    loadedAsPage &&
+      (await isAtHeading(
+        'better-solutions',
+        '.retro-terminal-prose:not([data-window-content] *)',
+      )) &&
+      (await currentUrl()) === `${sandpackPost}#better-solutions`,
+  );
+  await tab.close();
+}
 
 // --- Sandpack: mounts on deep-link AND in a terminal-opened window ---
 const sp = await context.newPage();
@@ -385,6 +738,16 @@ check(
         .display === 'none'
     );
   }),
+);
+check(
+  'reader mode: no window chrome (title bar, status bar, resize grip) is visible',
+  await reader.evaluate(() =>
+    [
+      ...document.querySelectorAll(
+        '.retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-resize',
+      ),
+    ].every((el) => !el.checkVisibility()),
+  ),
 );
 await reader.screenshot({ path: 'docs/reader-post.png' });
 // Reader homepage: the classic hero + git-graph post list (not the terminal).
@@ -498,6 +861,66 @@ check(
 );
 await deepReader.close();
 
+// --- Printing: the focused window as a document, not a picture of the desktop ---
+{
+  const print = await context.newPage();
+  const pagesOf = async (options) => {
+    const pdf = (await print.pdf(options)).toString('latin1');
+    return (pdf.match(/\/Type\s*\/Page\b/g) ?? []).length;
+  };
+  // A post with a series box, callouts and long code lines.
+  await print.goto(
+    `${BASE}/blog/minimizing-risk-properly-and-safely-resolving-cves-in-your-dependencies`,
+    { waitUntil: 'networkidle' },
+  );
+  await print.waitForFunction(() => window.__osReady === true);
+  for (const [paper, options] of [
+    ['A4', { format: 'A4' }],
+    // Narrow enough for the phone layout's media query.
+    ['narrow', { width: 400, height: 1056 }],
+  ]) {
+    const pages = await pagesOf(options);
+    check(`printing a post uses several ${paper} pages`, pages > 2, `${pages}`);
+  }
+  await print.emulateMedia({ media: 'print' });
+  for (const width of [718, 400]) {
+    await print.setViewportSize({ width, height: 1000 });
+    const { chrome, clipped, labels } = await print.evaluate(() => {
+      return {
+        chrome: [
+          ...document.querySelectorAll(
+            '.retro-terminal-wallpaper, .retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-copy-mobile, .copy-code-button',
+          ),
+        ]
+          .filter((el) => el.checkVisibility())
+          .map((el) => el.className),
+        clipped: [
+          ...document.querySelectorAll(
+            '.retro-terminal-window--active :is(pre, .retro-terminal-show-scroll)',
+          ),
+        ]
+          .filter((el) => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.className),
+        // A label above its box ends up on the page before it.
+        labels: [
+          ...document.querySelectorAll('.callout-title, .series-stack-stamp'),
+        ].filter(
+          (el) =>
+            el.checkVisibility() &&
+            el.getBoundingClientRect().top <
+              el.offsetParent.getBoundingClientRect().top - 1,
+        ).length,
+      };
+    });
+    check(
+      `${width}px wide paper has no desktop chrome, clipped code or loose label`,
+      chrome.length === 0 && clipped.length === 0 && labels === 0,
+      [...chrome, ...clipped, `${labels} labels`].join(', '),
+    );
+  }
+  await print.close();
+}
+
 // --- Legacy ?retro=1 clears reader cookie ---
 const legacyContext = await browser.newContext();
 await legacyContext.addCookies([
@@ -518,6 +941,14 @@ check(
 );
 await legacy.close();
 
+// --- Root favicon: clients that never read the HTML ask for /favicon.ico ---
+const favicon = await page.request.get(`${BASE}/favicon.ico`);
+check(
+  '/favicon.ico resolves to the icon (not the 404 page)',
+  favicon.status() === 200 &&
+    (favicon.headers()['content-type'] ?? '').startsWith('image/'),
+);
+
 // --- AI-indexing surface ---
 const md = await page.request.get(
   `${BASE}/blog/graphql-enums-are-unsafe.md`,
@@ -531,6 +962,21 @@ check(
     mdLegacy.status() === 200 &&
     (await md.text()) === (await mdLegacy.text()),
 );
+// llms.txt follows the llmstxt.org shape: every post is reachable through
+// Markdown links (its canonical page and its .md source), not bare URLs.
+{
+  const text = await (await page.request.get(`${BASE}/llms.txt`)).text();
+  const count = (pattern) => (text.match(pattern) ?? []).length;
+  const posts = count(/^### /gm);
+  check(
+    'llms.txt links every post as Markdown: canonical page and .md source',
+    posts > 0 &&
+      count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s.]+\): canonical URL$/gm) ===
+        posts &&
+      count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s]+\.md\): Markdown URL$/gm) ===
+        posts,
+  );
+}
 const llms = await page.request.get(`${BASE}/llms.txt`);
 const llmsFull = await page.request.get(`${BASE}/llms-full.txt`);
 const rss = await page.request.get(`${BASE}/blog/rss.xml`);
@@ -678,6 +1124,67 @@ if (!(probe.headers()['content-type'] ?? '').includes('text/markdown')) {
   );
 }
 
+/** The desktop layout, with the whole archive reachable by scrolling. */
+const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
+  position === 'absolute' && placedByScript && inside && rows >= 4 && lastRow;
+
+// --- Short desktop viewport (devtools docked at the bottom, small window) ---
+// The manager and the CSS must agree on which layout applies: windows on the
+// desktop, the phone layout only for a coarse pointer.
+{
+  const short = await context.newPage();
+  await short.setViewportSize({ width: 1280, height: 420 });
+  const layout = () =>
+    short.evaluate(async () => {
+      const win = document.querySelector('[data-retro-window-id="term"]');
+      // Longer than the opening animation, which scales the window.
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const { top, bottom } = win.getBoundingClientRect();
+      const scroller = win.querySelector('.retro-terminal-content');
+      scroller.scrollTop = 1e6;
+      const all = [...win.querySelectorAll('[data-log-index]')];
+      const visible = all.filter(
+        (row) => {
+          const { y, height } = row.getBoundingClientRect();
+          const clip = scroller.getBoundingClientRect();
+          return y >= clip.top - 1 && y + height <= clip.bottom + 1;
+        },
+      );
+      return {
+        position: getComputedStyle(win).position,
+        placedByScript: win.style.height !== '',
+        inside: top >= 0 && bottom <= innerHeight,
+        rows: visible.length,
+        lastRow: visible.includes(all.at(-1)),
+      };
+    });
+  await short.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await short.waitForFunction(() => window.__osReady === true);
+  const desktop = await layout();
+  check(
+    'a short desktop viewport keeps the archive inside it and scrollable',
+    isUsableDesktop(desktop),
+    JSON.stringify(desktop),
+  );
+
+  // Same size, other pointer: no resize event tells the manager.
+  const cdp = await context.newCDPSession(short);
+  const setTouch = (enabled) =>
+    cdp.send('Emulation.setTouchEmulationEnabled', { enabled });
+  await setTouch(true);
+  const phone = await layout();
+  await setTouch(false);
+  const back = await layout();
+  check(
+    'switching between touch and mouse switches the whole layout',
+    phone.position === 'fixed' &&
+      !phone.placedByScript &&
+      isUsableDesktop(back),
+    JSON.stringify([phone, back]),
+  );
+  await short.close();
+}
+
 // --- Archive-agent intro (fresh context: no seen key) ---
 const introContext = await browser.newContext({
   viewport: { width: 1400, height: 900 },
@@ -705,6 +1212,145 @@ check(
     )),
 );
 await introContext.close();
+
+// --- Desktop wallpaper: paints and geometry across size + density ---
+// `viewport: null` leaves the density alone, and the override is cleared
+// between steps: Chromium only reports the first density override.
+const wallpaperContext = await browser.newContext({ viewport: null });
+await wallpaperContext.addInitScript(() => {
+  window.__paints = [];
+  const { putImageData } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+    window.__paints.push(`${this.canvas.width}x${this.canvas.height}`);
+    return putImageData.apply(this, args);
+  };
+});
+const wallpaper = await wallpaperContext.newPage();
+wallpaper.setDefaultTimeout(90_000);
+const cdp = await wallpaperContext.newCDPSession(wallpaper);
+const wallpaperState = async () => {
+  await wallpaper.waitForTimeout(400);
+  return wallpaper.evaluate(() => {
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const box = canvas.getBoundingClientRect();
+    const desktop = canvas.parentElement.getBoundingClientRect();
+    const cells = [box.width / canvas.width, box.height / canvas.height];
+    const paints = window.__paints;
+    window.__paints = [];
+    return {
+      paints,
+      fits:
+        box.width >= desktop.width &&
+        box.height >= desktop.height &&
+        cells.every((cell) => {
+          const devicePx = cell * devicePixelRatio;
+          return Math.abs(devicePx - Math.round(devicePx)) < 0.05;
+        }),
+    };
+  });
+};
+await wallpaper.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+const wallpaperRuns = [['load', await wallpaperState()]];
+check(
+  // The sun is on the right, so any ink in the left half is mountains.
+  'wallpaper: visible, with mountains',
+  await wallpaper.evaluate(() => {
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const { data } = canvas
+      .getContext('2d')
+      .getImageData(0, 0, canvas.width / 2, canvas.height);
+    return (
+      canvas.checkVisibility({
+        opacityProperty: true,
+        visibilityProperty: true,
+      }) &&
+      data.some((value) => value > 0)
+    );
+  }),
+);
+for (const [name, width, height, deviceScaleFactor] of [
+  ['resize + density', 1024, 640, 1.25],
+  ['density only', 0, 0, 1.5],
+]) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor,
+    mobile: false,
+  });
+  wallpaperRuns.push([name, await wallpaperState()]);
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+  wallpaperRuns.push([`${name}, back`, await wallpaperState()]);
+}
+check(
+  // A size + density change can go through an in-between grid, which is a
+  // picture of its own. Painting the same grid twice in a row is the waste.
+  'wallpaper: repaints on size and density changes, without consecutive duplicates',
+  wallpaperRuns.every(
+    ([, { paints, fits }]) =>
+      fits &&
+      paints.length > 0 &&
+      paints.every((grid, i) => grid !== paints[i - 1]),
+  ),
+  wallpaperRuns
+    .map(([name, { paints, fits }]) => `${name}: ${paints}${fits ? '' : ' (misfit)'}`)
+    .join('; '),
+);
+// 600.4px rounds down to exactly 200 cells, which would miss the edge.
+await wallpaper.evaluate(() => {
+  document.querySelector('.retro-terminal-shell').style.width = '600.4px';
+});
+check(
+  'wallpaper: reaches the edge of a fractional-width desktop',
+  (await wallpaperState()).fits,
+);
+await wallpaper.emulateMedia({ media: 'print' });
+check(
+  'wallpaper: not repainted at the height of a printed page',
+  (await wallpaperState()).paints.length === 0,
+);
+await wallpaper.emulateMedia({ media: null });
+// 418px isn't a whole number of cells, so the canvas is taller than that.
+await cdp.send('Emulation.setDeviceMetricsOverride', {
+  width: 1280,
+  height: 418,
+  deviceScaleFactor: 1,
+  mobile: false,
+});
+await wallpaper.goto(
+  `${BASE}/blog/protecting-against-compromised-packages-with-minimum-release-age#yarn-berry`,
+  { waitUntil: 'networkidle' },
+);
+check(
+  'wallpaper: a #heading link does not scroll the desktop to its overhang',
+  await wallpaper.evaluate(() => {
+    const shell = document.querySelector('.retro-terminal-shell');
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const { scrollTop } = document.querySelector(
+      '.retro-terminal-window--active .retro-terminal-show-scroll',
+    );
+    return (
+      canvas.offsetHeight > shell.clientHeight &&
+      scrollTop > 0 &&
+      shell.scrollTop === 0 &&
+      canvas.parentElement.scrollTop === 0
+    );
+  }),
+);
+await wallpaperContext.addCookies([
+  { name: 'retro-os', value: '0', url: BASE },
+]);
+await wallpaper.reload({ waitUntil: 'networkidle' });
+await wallpaper.setViewportSize({ width: 1000, height: 700 });
+check(
+  'wallpaper: never painted in reader mode',
+  await wallpaper.evaluate(
+    () =>
+      document.documentElement.dataset.reader === 'true' &&
+      window.__paints.length === 0,
+  ),
+);
+await wallpaperContext.close();
 
 await browser.close();
 

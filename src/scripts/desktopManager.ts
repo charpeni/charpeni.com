@@ -25,18 +25,29 @@ import {
   clampResize,
   clampWinToViewport,
   formatIsoDate,
+  GITHUB_ID,
+  githubGeom,
   legalGeom,
   notFoundGeom,
+  PHONE_MEDIA_QUERY,
   prsGeom,
   showGeom,
   STORAGE_KEY,
+  TERM_INSET_GAP,
   termGeom,
+  WINDOW_EDGE_MARGIN,
   windowTitle,
 } from '@/utils/retro';
+import { idFromHash, parsePostLink } from '@/utils/postLinks';
 
-import type { TermPost, WinGeom } from '@/utils/retro';
+import type {
+  LegalWindowVariant,
+  TermInsets,
+  TermPost,
+  WinGeom,
+} from '@/utils/retro';
 
-type Kind = 'term' | 'show' | 'legal' | 'prs' | 'not-found';
+type Kind = 'term' | 'show' | 'legal' | 'prs' | 'gh' | 'not-found';
 
 type GeometryMotion = {
   animations: Animation[];
@@ -62,6 +73,8 @@ type Win = {
   geometryMotion: GeometryMotion | null;
   /** Element focused when this window opened, to restore focus on close. */
   opener: HTMLElement | null;
+  /** `#heading` to scroll to once the content is in ('' for none). */
+  hash: string;
 };
 
 // --- Window frame chrome (client twin of Window.astro — keep in sync). The
@@ -102,9 +115,34 @@ const shell = document.querySelector<HTMLElement>('.retro-terminal-shell');
 
 const vw = () => window.innerWidth;
 const vh = () => window.innerHeight;
-const isPhone = () => vw() < 640 || vh() <= 500;
+const phoneQuery = matchMedia(PHONE_MEDIA_QUERY);
+const isPhone = () => phoneQuery.matches;
+/** Phones at least this tall start with the About panel expanded — the
+ * expanded card costs ~250px of top inset and the term window below it still
+ * keeps a comfortable height. Shorter screens keep the collapsed toggle. */
+const PROFILE_AUTO_EXPAND_MIN_VH = 700;
 
 const WINDOW_GEOMETRY_ANIMATION_ID = 'retro-terminal-window-geometry';
+
+/** The element that scrolls inside each kind of window (see retro.css). */
+const SCROLLER_SELECTOR = [
+  '.retro-terminal-show-scroll',
+  '.retro-terminal-legal-window',
+  '.retro-terminal-gh-scroll',
+  '.retro-terminal-prs-list',
+  '.retro-terminal-content',
+].join(', ');
+
+/** Keys whose default action scrolls the focused element's scroller. */
+const SCROLL_KEYS = new Set([
+  ' ',
+  'PageDown',
+  'PageUp',
+  'Home',
+  'End',
+  'ArrowDown',
+  'ArrowUp',
+]);
 
 function maximizedGeom(): WinGeom {
   const inset = Math.round(
@@ -130,12 +168,30 @@ function finishGeometryMotion(win: Win) {
 function kindOf(id: string): Kind {
   if (id === 'term') return 'term';
   if (id === 'latest-prs') return 'prs';
+  if (id === GITHUB_ID) return 'gh';
   if (id === 'not-found') return 'not-found';
   if (id.startsWith('legal:')) return 'legal';
   return 'show';
 }
 
+/**
+ * A plain primary-button click. Ctrl/Cmd, Shift and Alt ask the browser for a
+ * new tab, a new window or a download; every link on the desktop is a real
+ * URL, so those clicks are left to the browser instead of being turned into
+ * an in-place window.
+ */
+function isPlainClick(event: MouseEvent): boolean {
+  return (
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
+
 function urlOf(id: string): string | null {
+  if (id === GITHUB_ID) return '/contributions';
   if (id.startsWith('show:')) return `/blog/${id.slice(5)}`;
   if (id.startsWith('legal:')) return `/${id.slice(6)}`;
   if (id === 'not-found') return location.pathname;
@@ -249,7 +305,14 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     maximized: storedState.maximized === true,
   };
   let zCounter = 0;
-  const opening = new Set<string>();
+
+  /** URL and title of the page, when it loaded on the archive (the homepage or
+   * a tag page) and not on a document window that has its own title. */
+  const archivePage = desktopEl.querySelector(
+    '[data-retro-window-id="term"].retro-terminal-window--active',
+  )
+    ? { path: location.pathname, title: document.title }
+    : null;
 
   const posts = readPostsIndex();
   const rowEls = [
@@ -285,11 +348,36 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     return top;
   }
 
+  /**
+   * The bands the home window stays out of: down to the bottom of the profile
+   * card, and up from the top of the footer. Measured rather than assumed,
+   * because the card grows when its links wrap (viewports up to 900px wide).
+   * Layout offsets are used instead of getBoundingClientRect() so the card's
+   * enter animation, a transform, doesn't skew the result.
+   */
+  function termInsets(): TermInsets {
+    const card = desktopEl.querySelector<HTMLElement>(
+      '.retro-terminal-profile',
+    );
+    const footer = desktopEl.querySelector<HTMLElement>(
+      '.retro-terminal-footer',
+    );
+    return {
+      top: card?.offsetParent
+        ? card.offsetTop + card.offsetHeight + TERM_INSET_GAP
+        : WINDOW_EDGE_MARGIN,
+      bottom: footer?.offsetParent
+        ? desktopEl.clientHeight - footer.offsetTop + TERM_INSET_GAP
+        : WINDOW_EDGE_MARGIN,
+    };
+  }
+
   function defaultGeom(id: string): WinGeom {
     const kind = kindOf(id);
-    if (kind === 'term') return termGeom(vw(), vh(), posts);
+    if (kind === 'term') return termGeom(vw(), vh(), posts, termInsets());
     if (kind === 'show') return showGeom(vw(), vh());
     if (kind === 'prs') return prsGeom(vw(), vh());
+    if (kind === 'gh') return githubGeom(vw(), vh());
     if (kind === 'not-found') return notFoundGeom(vw(), vh());
     return legalGeom(vw(), vh());
   }
@@ -450,7 +538,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       coveringWindow &&
       (!activeWindow || activeWindow.z < coveringWindow.z)
     ) {
-      coveringWindow.el.focus({ preventScroll: true });
+      focusWindow(coveringWindow);
     }
     for (const win of state.windows) {
       const maximized = !phone && win.restoreGeom !== null;
@@ -490,7 +578,15 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     desktopEl.classList.toggle(
       'retro-terminal-desktop--empty',
       !state.windows.some((w) => !w.minimized),
+    );    // Mobile CSS hides the reader-mode pill while a post window is the
+    // displayed (focused) window — see .retro-terminal-desktop--show-active
+    // in retro.css.
+    const focusedWin = state.focusedId ? winById(state.focusedId) : null;
+    desktopEl.classList.toggle(
+      'retro-terminal-desktop--show-active',
+      focusedWin?.kind === 'show' && !focusedWin.minimized,
     );
+
     const hasMaximizedWindow = coveringZ !== null;
     desktopEl.classList.toggle(
       'retro-terminal-desktop--window-maximized',
@@ -553,17 +649,62 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
   }
 
-  /** Tab title tracks the focused window (RetroTerminal.tsx parity). */
+  /** The visible scroll container of a window, if it has one. */
+  function scrollerOf(win: Win): HTMLElement | null {
+    for (const el of win.el.querySelectorAll<HTMLElement>(SCROLLER_SELECTOR)) {
+      if (el.getClientRects().length > 0) return el;
+    }
+    return null;
+  }
+
+  /**
+   * Move DOM focus into a window. Focus goes to the scroll container rather
+   * than the frame: a browser scrolls from the focused element up through its
+   * ancestors, and the scroller is a descendant of the frame. With the frame
+   * focused, Space, Page Up/Down, Home/End and the arrow keys had nothing to
+   * scroll. `tabindex="-1"` keeps the scroller out of the Tab order while
+   * letting scripts and clicks inside the content focus it.
+   */
+  function focusWindow(win: Win) {
+    const scroller = scrollerOf(win);
+    if (scroller && !scroller.hasAttribute('tabindex')) scroller.tabIndex = -1;
+    (scroller ?? win.el).focus({ preventScroll: true });
+  }
+
+  /** Replacing a window's body removes the scroller that held focus, which
+   * drops focus to <body>. Put it back if the window is still the focused one. */
+  function restoreWindowFocus(win: Win) {
+    if (state.focusedId !== win.id) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === win.el) {
+      focusWindow(win);
+    }
+  }
+
+  /**
+   * Tab title tracks the focused window (RetroTerminal.tsx parity). The home
+   * window has no title of its own: it is the homepage's content, but also what
+   * a tag page shows in terminal mode. While the URL is still the one the page
+   * loaded with, it keeps the title the server sent.
+   */
   function syncTitle() {
     const HOME_TITLE =
       'Nicolas Charpentier — Frontend Infrastructure & Developer Tooling';
     const top = topWindow();
-    let title = HOME_TITLE;
+    // This window opens without changing the URL (see openPrs), so the page it
+    // opened on keeps its title. Focusing it later does change the URL, to `/`.
+    if (top?.id === 'latest-prs' && location.pathname !== '/') return;
+    let title =
+      location.pathname === archivePage?.path ? archivePage.title : HOME_TITLE;
     if (top?.id === 'not-found') title = '404 — Page Not Found';
     else if (top?.id === 'legal:disclaimer') {
       title = 'Disclaimer | Nicolas Charpentier';
     } else if (top?.id === 'legal:privacy-policy') {
       title = 'Privacy Policy | Nicolas Charpentier';
+    } else if (top?.id === 'legal:contact') {
+      title = 'Contact | Nicolas Charpentier';
+    } else if (top?.id === GITHUB_ID) {
+      title = 'Contributions | Nicolas Charpentier';
     } else if (top?.id.startsWith('show:')) {
       const post = posts.find((p) => p.slug === top.id.slice(5));
       if (post) title = `${post.title} | Nicolas Charpentier`;
@@ -576,6 +717,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const url = top ? urlOf(top.id) : '/';
     if (url === null || url === location.pathname) return;
     history[mode === 'push' ? 'pushState' : 'replaceState']({}, '', url);
+    // render() ran before the URL changed, and the title depends on both.
+    syncTitle();
   }
 
   /** When no window can take focus, park it on the launcher or reader-mode
@@ -588,6 +731,50 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     (launcher ?? readerBtn)?.focus({ preventScroll: true });
   }
 
+  /**
+   * Take a window to the heading its link named: scroll to it and continue
+   * from there on the keyboard. Unlike the browser's own jump, it only looks
+   * inside the window (two open posts can share a heading id) and only moves
+   * the window's scroller (scrollIntoView() also scrolls the desktop when the
+   * window hangs off its edge). The hash stays pending until the heading can
+   * be scrolled to: openPartialWindow calls this again once the content is in,
+   * and enterWindow() once a window that loaded in the background is visible
+   * (the phone layout hides every window but the focused one).
+   *
+   * A window that is visible behind another one scrolls right away. Waiting
+   * for focus would scroll it under the pointer on the click that focuses it.
+   */
+  function revealHash(win: Win) {
+    const id = idFromHash(win.hash);
+    const heading = id
+      ? win.el.querySelector<HTMLElement>(`#${CSS.escape(id)}`)
+      : null;
+    const scroller = scrollerOf(win);
+    if (!heading || !scroller) return;
+    const { hash } = win;
+    win.hash = '';
+    // Layout offsets, not getBoundingClientRect(): the window may still be
+    // scaling in (spawn animation), which would skew a measured distance.
+    let top = -scroller.offsetTop;
+    let el: Element | null = heading;
+    while (el instanceof HTMLElement && el !== scroller.offsetParent) {
+      top += el.offsetTop;
+      el = el.offsetParent;
+    }
+    scroller.scrollTop = top;
+    if (state.focusedId !== win.id) return;
+    if (location.hash !== hash) history.replaceState({}, '', hash);
+    if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+
+  /** Move into a window that has just come to the front. Call it after
+   * syncUrl(), which would drop the hash of a heading revealed here. */
+  function enterWindow(win: Win) {
+    focusWindow(win);
+    revealHash(win);
+  }
+
   /** Focus a window, restoring it if minimized. */
   function focus(win: Win, options?: { silentUrl?: boolean }) {
     const changed = state.focusedId !== win.id || win.minimized;
@@ -596,8 +783,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     win.z = nextZ();
     render();
     persistMaximized(win.restoreGeom !== null);
-    win.el.focus({ preventScroll: true });
     if (changed && !options?.silentUrl) syncUrl('replace');
+    enterWindow(win);
   }
 
   function minimize(win: Win) {
@@ -606,12 +793,12 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (wasFocused) state.focusedId = topWindow()?.id ?? null;
     render();
     persistMaximized(topWindow()?.restoreGeom !== null);
+    syncUrl('replace');
     if (wasFocused) {
       const top = state.focusedId ? winById(state.focusedId) : null;
-      if (top) top.el.focus({ preventScroll: true });
+      if (top) enterWindow(top);
       else focusFallback();
     }
-    syncUrl('replace');
   }
 
   function close(win: Win) {
@@ -631,6 +818,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
     render();
     persistMaximized(top?.restoreGeom !== null);
+    syncUrl('replace');
     // Restore focus to whatever opened this window (e.g. the term-log row),
     // falling back to the new top window — important for keyboard users.
     let restoredOpenerFocus = false;
@@ -643,11 +831,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       restoredOpenerFocus = document.activeElement === win.opener;
     }
     if (!restoredOpenerFocus && top) {
-      top.el.focus({ preventScroll: true });
+      enterWindow(top);
     } else if (!restoredOpenerFocus) {
       focusFallback();
     }
-    syncUrl('replace');
   }
 
   /** Cycle focus across VISIBLE windows in stable creation order (F6);
@@ -664,19 +851,25 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   function registerServerWindow(el: HTMLElement): Win {
     const id = el.dataset.retroWindowId ?? '';
+    const kind = kindOf(id);
     const initialGeom = defaultGeom(id);
+    // The term window is home: it must never load maximized, or it would
+    // cover the About panel on first paint. Post windows still restore the
+    // stored maximized state (a maximized post covering About is fine).
+    const maximized = state.maximized && kind !== 'term';
     const win: Win = {
       id,
-      kind: kindOf(id),
+      kind,
       el,
       url: urlOf(id),
-      geom: state.maximized ? maximizedGeom() : initialGeom,
+      geom: maximized ? maximizedGeom() : initialGeom,
       z: nextZ(),
       userResized: false,
       minimized: false,
-      restoreGeom: state.maximized ? initialGeom : null,
+      restoreGeom: maximized ? initialGeom : null,
       geometryMotion: null,
       opener: null,
+      hash: '',
     };
     state.windows.push(win);
     return win;
@@ -711,6 +904,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null,
+      hash: '',
     };
     state.windows.push(win);
     return win;
@@ -720,6 +914,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     id: string,
     partialPath: string,
     statusHtml: string,
+    hash = '',
   ) {
     const existing = winById(id);
     if (existing) {
@@ -730,23 +925,28 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         existing.el.remove();
         if (state.focusedId === id) state.focusedId = null;
       } else {
+        existing.hash = hash;
         focus(existing);
+        if (hash) history.replaceState({}, '', hash);
         return;
       }
     }
-    if (opening.has(id)) return;
-    opening.add(id);
+    const win = buildFrame(id, windowTitle(id, posts));
+    win.hash = hash;
+    setBody(win.el, SKELETON);
+    focus(win, { silentUrl: true });
+    syncUrl('push');
+    if (hash) history.replaceState({}, '', hash);
+    // Closed while loading, and maybe reopened as another window since.
+    const isStale = () => winById(id) !== win;
     try {
-      const win = buildFrame(id, windowTitle(id, posts));
-      setBody(win.el, SKELETON);
-      focus(win, { silentUrl: true });
-      syncUrl('push');
       const response = await fetch(partialPath);
       if (!response.ok) throw new Error(String(response.status));
       const doc = new DOMParser().parseFromString(
         await response.text(),
         'text/html',
       );
+      if (isStale()) return;
       // Posts with interactive React islands (Sandpack) can't hydrate inside
       // adopted DOM — open them as a full navigation to the server-rendered
       // page, where the terminal re-renders with this window focused and the
@@ -755,8 +955,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       const navUrl = urlOf(id);
       if (navUrl && doc.querySelector('astro-island')) {
         if (state.focusedId === id) {
-          location.assign(navUrl);
-        } else if (winById(id)) {
+          // Not location.assign(): with a hash it would stay on this document.
+          history.replaceState({}, '', navUrl + win.hash);
+          location.reload();
+        } else {
           close(win);
         }
         return;
@@ -764,36 +966,36 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       const root = doc.querySelector('[data-window-content]');
       if (!root) throw new Error('malformed partial');
       setBody(win.el, document.adoptNode(root), statusHtml);
+      restoreWindowFocus(win);
       // Let the page-level enhancers decorate the adopted content (copy
       // buttons, Giscus) — adopted DOM never ran its own scripts.
       document.dispatchEvent(
         new CustomEvent('os:window-opened', { detail: { root: win.el } }),
       );
+      revealHash(win);
     } catch {
-      const win = winById(id);
-      if (win) {
-        win.el.dataset.error = '1';
-        setBody(
-          win.el,
-          '<div class="retro-terminal-show-scroll"><div class="retro-terminal-show-meta">error: could not load — reopen to retry</div></div>',
-        );
-      }
-    } finally {
-      opening.delete(id);
+      if (isStale()) return;
+      win.el.dataset.error = '1';
+      setBody(
+        win.el,
+        '<div class="retro-terminal-show-scroll"><div class="retro-terminal-show-meta">error: could not load — reopen to retry</div></div>',
+      );
+      restoreWindowFocus(win);
     }
   }
 
-  function openShow(slug: string) {
+  function openShow(slug: string, hash = '') {
     const post = posts.find((p) => p.slug === slug);
     const branch = post ? branchOf(post) : undefined;
     void openPartialWindow(
       `show:${slug}`,
       `/blog/${slug}/content`,
       `<div class="retro-terminal-status retro-only"><span>branch <b>${branch ? `refs/heads/${branch}` : 'main'}</b></span><span class="retro-terminal-status-hint" data-show-status-hint aria-live="polite">c copy markdown · esc close</span></div>`,
+      hash,
     );
   }
 
-  function openLegal(variant: 'disclaimer' | 'privacy-policy') {
+  function openLegal(variant: LegalWindowVariant) {
     void openPartialWindow(
       `legal:${variant}`,
       `/partials/legal-${variant}`,
@@ -854,6 +1056,14 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       });
   }
 
+  function openGithub() {
+    void openPartialWindow(
+      GITHUB_ID,
+      '/partials/github-profile',
+      '<div class="retro-terminal-status retro-only"><span><b>contributions</b> · by year</span><span class="retro-terminal-status-hint">esc close · drag ◢ to resize</span></div>',
+    );
+  }
+
   function ensureLauncher() {
     const termVisible = state.windows.some(
       (w) => w.kind === 'term' && !w.minimized,
@@ -879,6 +1089,19 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       else location.assign('/');
     });
     desktopEl.appendChild(launcher);
+  }
+
+  /** Mobile About panel open/close — one place owns the class/aria/label
+   * sync so the default-open path and the tap toggle can't drift. */
+  function setProfileOpen(open: boolean) {
+    desktopEl.classList.toggle('retro-terminal-desktop--profile-open', open);
+    desktopEl
+      .querySelector('#retro-mobile-profile')
+      ?.classList.toggle('retro-terminal-profile--mobile-open', open);
+    const toggle = desktopEl.querySelector('[data-profile-toggle]');
+    toggle?.setAttribute('aria-expanded', String(open));
+    const label = toggle?.querySelector('[data-profile-label]');
+    if (label) label.textContent = open ? 'Close [-]' : 'About [+]';
   }
 
   // --- Term cursor ---
@@ -955,6 +1178,22 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   render();
 
+  // The browser has already jumped to the heading of a deep link, but not
+  // after a reload, and it left keyboard focus behind.
+  {
+    const win = state.focusedId ? winById(state.focusedId) : null;
+    if (win && location.hash) {
+      win.hash = location.hash;
+      revealHash(win);
+    }
+  }
+
+  // On phones with enough vertical room, start with the About panel
+  // expanded instead of hiding the bio behind a tap.
+  if (isPhone() && vh() >= PROFILE_AUTO_EXPAND_MIN_VH) {
+    setProfileOpen(true);
+  }
+
   // --- Events ---
   function windowFromEvent(target: Element): Win | null {
     const el = target.closest<HTMLElement>('[data-retro-window-id]');
@@ -1015,16 +1254,26 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       return;
     }
 
+    // Archive rows and the legal / PRs / contributions links are anchors:
+    // let a modified click open them the way the browser normally would.
+    if (!isPlainClick(event) && target.closest('a[href]')) return;
+
     const legalLink = target.closest<HTMLElement>('[data-open-legal]');
     if (legalLink) {
       event.preventDefault();
-      openLegal(legalLink.dataset.openLegal as 'disclaimer' | 'privacy-policy');
+      openLegal(legalLink.dataset.openLegal as LegalWindowVariant);
       return;
     }
 
     if (target.closest('[data-open-prs]')) {
       event.preventDefault();
       openPrs();
+      return;
+    }
+
+    if (target.closest('[data-open-github]')) {
+      event.preventDefault();
+      openGithub();
       return;
     }
 
@@ -1036,15 +1285,9 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
     const profileToggle = target.closest('[data-profile-toggle]');
     if (profileToggle) {
-      const open = desktopEl.classList.toggle(
-        'retro-terminal-desktop--profile-open',
+      setProfileOpen(
+        !desktopEl.classList.contains('retro-terminal-desktop--profile-open'),
       );
-      desktopEl
-        .querySelector('#retro-mobile-profile')
-        ?.classList.toggle('retro-terminal-profile--mobile-open', open);
-      profileToggle.setAttribute('aria-expanded', String(open));
-      const label = profileToggle.querySelector('[data-profile-label]');
-      if (label) label.textContent = open ? 'Close [-]' : 'About [+]';
       return;
     }
 
@@ -1071,10 +1314,24 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
   });
 
+  // The arrow keys move on from the selected row, so the selection follows
+  // keyboard focus: a row reached with Tab becomes the selected one. The mouse
+  // focuses rows too, but its clicks decide for themselves (a modified click
+  // must not select).
+  desktopEl.addEventListener('focusin', (event) => {
+    const row = (event.target as Element).closest<HTMLElement>(
+      '[data-log-index]',
+    );
+    if (!row?.matches(':focus-visible')) return;
+    const index = Number(row.dataset.logIndex);
+    if (index !== state.cursor) setCursor(index, { scroll: false });
+  });
+
   desktopEl.addEventListener('dblclick', (event) => {
     const target = event.target as Element;
     const row = target.closest<HTMLElement>('[data-log-index]');
     if (row) {
+      if (!isPlainClick(event)) return;
       event.preventDefault();
       openShow(row.dataset.logSlug ?? '');
       return;
@@ -1096,16 +1353,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   shellEl.addEventListener(
     'click',
     (event) => {
-      if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
-        return;
-      }
+      if (event.defaultPrevented || !isPlainClick(event)) return;
       const anchor = (event.target as Element).closest<HTMLAnchorElement>(
         'a[href]',
       );
@@ -1113,16 +1361,21 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       const href = anchor.getAttribute('href') ?? '';
       // Legal cross-links (e.g. the privacy body linking the disclaimer)
       // open the sibling window in place (LegalWindow.tsx parity).
-      const legal = href.match(/^\/(disclaimer|privacy-policy)$/);
+      const legal = href.match(/^\/(disclaimer|privacy-policy|contact)$/);
       if (legal) {
         event.preventDefault();
-        openLegal(legal[1] as 'disclaimer' | 'privacy-policy');
+        openLegal(legal[1] as LegalWindowVariant);
         return;
       }
-      const match = href.match(/^\/blog\/([^/.]+)$/);
-      if (!match) return;
+      if (href === '/contributions') {
+        event.preventDefault();
+        openGithub();
+        return;
+      }
+      const post = parsePostLink(href);
+      if (!post) return;
       event.preventDefault();
-      openShow(match[1]);
+      openShow(post.slug, post.hash);
     },
     true,
   );
@@ -1169,6 +1422,28 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
 
     const focused = state.focusedId ? winById(state.focusedId) : null;
+    const active = document.activeElement;
+    const nothingFocused = !active || active === document.body;
+
+    // A freshly loaded post or legal page has its window on top but focus
+    // still on <body>, so Tab would walk every link behind the window before
+    // reaching it. Enter the window instead, where focus lands when the same
+    // window is opened client-side.
+    if (
+      event.key === 'Tab' &&
+      !event.shiftKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      nothingFocused &&
+      focused &&
+      focused.kind !== 'term'
+    ) {
+      event.preventDefault();
+      focusWindow(focused);
+      return;
+    }
+
     if (focused?.kind === 'term') {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -1176,8 +1451,22 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
           moveFocus: true,
         });
       } else if (event.key === 'Enter') {
+        // Enter belongs to whatever has focus. It opens the focused row, or
+        // the selected one from the archive itself (the log, the window frame)
+        // or with nothing focused. Buttons and other links keep their own
+        // action, and a modified Enter stays the browser's, like a modified
+        // click (see isPlainClick).
+        const row = target.closest<HTMLElement>('[data-log-index]');
+        const onArchive =
+          nothingFocused ||
+          row !== null ||
+          (focused.el.contains(target) &&
+            target.closest('a[href], button') === null);
+        const modified =
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+        if (!onArchive || modified) return;
         event.preventDefault();
-        const post = posts[state.cursor];
+        const post = posts[row ? Number(row.dataset.logIndex) : state.cursor];
         if (post) openShow(post.slug);
       }
     } else if (
@@ -1193,6 +1482,19 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         focused.el.querySelector('[data-show-status-hint]'),
       );
     }
+
+    // Scroll keys only reach a window's scroller when focus is inside it.
+    // Focus can also sit on the frame (a click on the title bar, a Tab onto
+    // the window) or nowhere at all (a fresh page load). Move it into the
+    // scroller and leave the key alone, so its default scrolling runs there.
+    if (
+      focused &&
+      !event.defaultPrevented &&
+      SCROLL_KEYS.has(event.key) &&
+      (nothingFocused || active === focused.el)
+    ) {
+      focusWindow(focused);
+    }
   });
 
   window.addEventListener('popstate', () => {
@@ -1201,11 +1503,15 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (showMatch) {
       const win = winById(`show:${showMatch[1]}`);
       if (win) focus(win, { silentUrl: true });
-      else openShow(showMatch[1]);
+      else openShow(showMatch[1], location.hash);
       return;
     }
     if (path === '/disclaimer' || path === '/privacy-policy') {
       openLegal(path.slice(1) as 'disclaimer' | 'privacy-policy');
+      return;
+    }
+    if (path === '/contributions') {
+      openGithub();
       return;
     }
     if (path === '/') {
@@ -1218,7 +1524,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   });
 
   let resizePending = false;
-  window.addEventListener('resize', () => {
+  const refitWindows = () => {
     if (resizePending) return;
     resizePending = true;
     requestAnimationFrame(() => {
@@ -1228,7 +1534,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         if (win.restoreGeom) {
           win.restoreGeom =
             win.kind === 'term' && !win.userResized
-              ? termGeom(vw(), vh(), posts)
+              ? termGeom(vw(), vh(), posts, termInsets())
               : clampWinToViewport(
                   { id: win.id, z: win.z, ...win.restoreGeom },
                   vw(),
@@ -1236,7 +1542,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
                 );
           win.geom = maximizedGeom();
         } else if (win.kind === 'term' && !win.userResized) {
-          win.geom = termGeom(vw(), vh(), posts);
+          win.geom = termGeom(vw(), vh(), posts, termInsets());
         } else {
           win.geom = clampWinToViewport(
             { id: win.id, z: win.z, ...win.geom },
@@ -1247,7 +1553,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       }
       render();
     });
-  });
+  };
+  window.addEventListener('resize', refitWindows);
+  // The layout can also switch at the same size, when a mouse is plugged in or
+  // a tablet leaves its keyboard.
+  phoneQuery.addEventListener('change', refitWindows);
 
   (window as unknown as { __osReady: boolean }).__osReady = true;
 

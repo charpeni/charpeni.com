@@ -2,9 +2,9 @@ import { format, parseISO } from 'date-fns';
 
 import { computeGraph, isBranchTag, shortHash } from '@/utils/graph';
 
-import { clampWindowHeight, graphWidth, MIN_W } from './windowGeometry';
+import { graphWidth, MIN_W, termVerticalGeom } from './windowGeometry';
 
-import type { WinGeom } from './windowGeometry';
+import type { TermInsets, WinGeom } from './windowGeometry';
 
 // Re-export the pure geometry module so existing importers of '@/utils/retro'
 // keep working (the manager pulls both geometry and terminal-domain helpers
@@ -30,10 +30,11 @@ export type TermPost = {
 export const TERM_ID = 'term';
 export const PRS_ID = 'latest-prs';
 export const NOT_FOUND_ID = 'not-found';
+export const GITHUB_ID = 'github';
 export const STORAGE_KEY = 'retro-terminal-state:v1';
 export const AGENT_INTRO_SEEN_KEY = 'retro-terminal-agent-intro-seen:v1';
 
-export type LegalWindowVariant = 'disclaimer' | 'privacy-policy';
+export type LegalWindowVariant = 'disclaimer' | 'privacy-policy' | 'contact';
 export const showWinId = (slug: string) => `show:${slug}`;
 export const legalWinId = (variant: LegalWindowVariant) => `legal:${variant}`;
 
@@ -69,7 +70,7 @@ export const branchOf = (post: { tags: string[] }) =>
 const ROW_CHAR_W = 7.8;
 const TERM_CHROME_W = 112;
 
-function termFitWidth(posts: TermPost[]): number {
+export function termFitWidth(posts: TermPost[]): number {
   const graph = computeGraph(posts, posts);
   let maxChars = 0;
   for (const post of posts) {
@@ -88,17 +89,22 @@ function termFitWidth(posts: TermPost[]): number {
   );
 }
 
-export function termGeom(vw: number, vh: number, posts: TermPost[]): WinGeom {
+/**
+ * The home window is centred horizontally and placed vertically by
+ * termVerticalGeom, so it never opens on top of the profile card or the
+ * footer. `insets` are the measured bands; omitted, the desktop defaults apply.
+ */
+export function termGeom(
+  vw: number,
+  vh: number,
+  posts: TermPost[],
+  insets?: TermInsets,
+): WinGeom {
   const maxW = Math.max(MIN_W, vw - 40);
   const targetW = Math.min(Math.round(vw * 0.8), termFitWidth(posts));
   const w = Math.min(maxW, Math.max(MIN_W, targetW));
-  const h = clampWindowHeight(vh, Math.min(vh - 80, 620));
-  return {
-    x: Math.round((vw - w) / 2),
-    y: Math.max(20, Math.round((vh - h) / 2)),
-    w,
-    h,
-  };
+  const { y, h } = termVerticalGeom(vh, insets);
+  return { x: Math.round((vw - w) / 2), y, w, h };
 }
 // --- window titles (RetroTerminal.tsx) ---
 export function windowTitle(
@@ -107,6 +113,7 @@ export function windowTitle(
 ): string {
   if (id === TERM_ID) return "ssh blog@charpeni.com 'archive agent'";
   if (id === PRS_ID) return 'open https://prs.charpeni.com';
+  if (id === GITHUB_ID) return 'gh contributions charpeni --group-by=year';
   if (id === NOT_FOUND_ID) return 'archive-agent — fatal error';
   if (id.startsWith('legal:')) return `less /site/${id.slice(6)}.txt`;
   if (id.startsWith('show:')) {
