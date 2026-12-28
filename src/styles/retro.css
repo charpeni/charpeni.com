@@ -791,6 +791,20 @@ html:not([data-reader]) {
 .retro-terminal-status-hint {
   opacity: 0.65;
 }
+/* Mainly touch screens, large enough for the desktop layout: the archive's
+ * shortcuts are for a keyboard and a mouse. The phone layout has the same hint,
+ * smaller. A laptop that also has a touch screen keeps the shortcuts. */
+@media (pointer: coarse) {
+  .retro-terminal-window[data-retro-window-id='term']
+    .retro-terminal-status-hint {
+    font-size: 0;
+  }
+  .retro-terminal-window[data-retro-window-id='term']
+    .retro-terminal-status-hint::after {
+    content: 'tap a commit to open';
+    font-size: 11px;
+  }
+}
 
 .retro-terminal-prs-window {
   display: flex;

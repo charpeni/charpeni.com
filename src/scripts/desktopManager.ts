@@ -305,6 +305,9 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     maximized: storedState.maximized === true,
   };
   let zCounter = 0;
+  /** The last archive row that opened at the first press, and where. */
+  const DOUBLE_TAP_MS = 400;
+  let rowOpened = { at: -Infinity, x: 0, y: 0 };
 
   /** URL and title of the page, when it loaded on the archive (the homepage or
    * a tag page) and not on a document window that has its own title. */
@@ -954,6 +957,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       // the user moved to another window during the load, don't yank the page.
       const navUrl = urlOf(id);
       if (navUrl && doc.querySelector('astro-island')) {
+        // The next document can't tell the second tap of a double tap from a
+        // new one, so let it pass here first.
+        const wait = rowOpened.at + DOUBLE_TAP_MS - performance.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (isStale()) return;
         if (state.focusedId === id) {
           // Not location.assign(): with a hash it would stay on this document.
           history.replaceState({}, '', navUrl + win.hash);
@@ -1202,7 +1210,43 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       : null;
   }
 
+  /** What pressed last, for browsers whose click events don't say. */
+  let pressedWith = '';
+
+  // A row that opens at the first tap still gets the second one of a double tap,
+  // which would follow a link in the new window, or bring the archive back in
+  // front of it. Capturing on the shell keeps all of its events from the
+  // desktop's handlers, and from moving the focus. The press decides for the
+  // whole tap, however late it is released.
+  let isSecondTap = false;
+  for (const type of [
+    'pointerdown',
+    'mousedown',
+    'click',
+    'dblclick',
+  ] as const) {
+    shellEl.addEventListener(
+      type,
+      (event) => {
+        if (type === 'pointerdown') {
+          const { at, x, y } = rowOpened;
+          isSecondTap =
+            event.timeStamp - at <= DOUBLE_TAP_MS &&
+            // Farther away it is a tap of its own, such as one on Close.
+            Math.hypot(event.clientX - x, event.clientY - y) <= 48;
+        }
+        // Clicks from the keyboard have no press, and a detail of 0.
+        if (!isSecondTap || (type === 'click' && event.detail === 0)) return;
+        // Cancelling pointerdown would skip mousedown, but not its focus change.
+        if (type !== 'pointerdown') event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true,
+    );
+  }
+
   desktopEl.addEventListener('pointerdown', (event) => {
+    pressedWith = event.pointerType;
     const target = event.target as Element;
     const win = windowFromEvent(target);
     if (!win) return;
@@ -1309,7 +1353,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       event.preventDefault();
       const index = Number(row.dataset.logIndex);
       setCursor(index);
-      if (isPhone()) openShow(row.dataset.logSlug ?? '');
+      // Selecting first and opening on a double click is a mouse convention. A
+      // tap opens the post, whatever the screen size.
+      const pointer = (event as PointerEvent).pointerType || pressedWith;
+      if (isPhone() || pointer === 'touch' || pointer === 'pen') {
+        rowOpened = { at: event.timeStamp, x: event.clientX, y: event.clientY };
+        openShow(row.dataset.logSlug ?? '');
+      }
       return;
     }
   });
