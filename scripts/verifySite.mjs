@@ -245,6 +245,21 @@ check(
 );
 await page.screenshot({ path: 'docs/desktop-post-window.png' });
 
+check(
+  'wallpaper: drawn, covers the desktop, cells are whole device pixels',
+  await page.evaluate(() => {
+    const canvas = document.querySelector('.retro-terminal-wallpaper--drawn');
+    if (!canvas) return false;
+    const { width, height } = canvas.getBoundingClientRect();
+    const cell = (width / canvas.width) * devicePixelRatio;
+    return (
+      width >= innerWidth &&
+      height >= innerHeight &&
+      Math.abs(cell - Math.round(cell)) < 0.01
+    );
+  }),
+);
+
 // --- Accessibility: dialog semantics + F6 window cycling ---
 check(
   'windows expose a labelled role (term=region, others=dialog)',

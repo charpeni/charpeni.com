@@ -33,6 +33,16 @@ export type GithubProfile = {
 
 export const githubProfile = profile as GithubProfile;
 
+/** Every month's contributions, oldest first, up to the snapshot's month. */
+export function ghMonths({ years, generatedAt }: GithubProfile): number[] {
+  const [lastYear, lastMonth] = generatedAt.split('-').map(Number);
+  return years
+    .toSorted((a, b) => a.year - b.year)
+    .flatMap(({ year, months }) =>
+      year === lastYear ? months.slice(0, lastMonth) : months,
+    );
+}
+
 /** How many repos a year shows before the expandable "+n more". */
 const GH_TOP_REPOS = 10;
 
