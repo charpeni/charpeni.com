@@ -306,6 +306,14 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   };
   let zCounter = 0;
 
+  /** URL and title of the page, when it loaded on the archive (the homepage or
+   * a tag page) and not on a document window that has its own title. */
+  const archivePage = desktopEl.querySelector(
+    '[data-retro-window-id="term"].retro-terminal-window--active',
+  )
+    ? { path: location.pathname, title: document.title }
+    : null;
+
   const posts = readPostsIndex();
   const rowEls = [
     ...desktopEl.querySelectorAll<HTMLElement>('[data-log-index]'),
@@ -673,12 +681,21 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
   }
 
-  /** Tab title tracks the focused window (RetroTerminal.tsx parity). */
+  /**
+   * Tab title tracks the focused window (RetroTerminal.tsx parity). The home
+   * window has no title of its own: it is the homepage's content, but also what
+   * a tag page shows in terminal mode. While the URL is still the one the page
+   * loaded with, it keeps the title the server sent.
+   */
   function syncTitle() {
     const HOME_TITLE =
       'Nicolas Charpentier — Frontend Infrastructure & Developer Tooling';
     const top = topWindow();
-    let title = HOME_TITLE;
+    // This window opens without changing the URL (see openPrs), so the page it
+    // opened on keeps its title. Focusing it later does change the URL, to `/`.
+    if (top?.id === 'latest-prs' && location.pathname !== '/') return;
+    let title =
+      location.pathname === archivePage?.path ? archivePage.title : HOME_TITLE;
     if (top?.id === 'not-found') title = '404 — Page Not Found';
     else if (top?.id === 'legal:disclaimer') {
       title = 'Disclaimer | Nicolas Charpentier';
@@ -686,6 +703,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       title = 'Privacy Policy | Nicolas Charpentier';
     } else if (top?.id === 'legal:contact') {
       title = 'Contact | Nicolas Charpentier';
+    } else if (top?.id === GITHUB_ID) {
+      title = 'Contributions | Nicolas Charpentier';
     } else if (top?.id.startsWith('show:')) {
       const post = posts.find((p) => p.slug === top.id.slice(5));
       if (post) title = `${post.title} | Nicolas Charpentier`;
@@ -698,6 +717,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const url = top ? urlOf(top.id) : '/';
     if (url === null || url === location.pathname) return;
     history[mode === 'push' ? 'pushState' : 'replaceState']({}, '', url);
+    // render() ran before the URL changed, and the title depends on both.
+    syncTitle();
   }
 
   /** When no window can take focus, park it on the launcher or reader-mode
