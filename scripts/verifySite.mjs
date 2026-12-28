@@ -914,6 +914,53 @@ await deepReader.close();
   await print.close();
 }
 
+// --- The Copy button of the phone layout ---
+{
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await phone.goto(`${BASE}/blog/graphql-enums-are-unsafe`, {
+    waitUntil: 'networkidle',
+  });
+  await phone.waitForFunction(() => window.__osReady === true);
+  const copy = phone.locator('.retro-terminal-copy-mobile');
+  // The button, and the hint in the status bar.
+  const labels = () =>
+    phone.evaluate(() =>
+      ['.retro-terminal-copy-mobile', '[data-show-status-hint]']
+        .map((selector) => document.querySelector(selector).textContent.trim())
+        .join(' / '),
+    );
+  const labelsAfterCopy = async () => {
+    await copy.click();
+    await phone
+      .waitForFunction(
+        () =>
+          document.querySelector('.retro-terminal-copy-mobile').textContent ===
+          'Copied',
+        null,
+        { timeout: 5_000 },
+      )
+      .catch(() => {});
+    return labels();
+  };
+  const seen = [await labels(), await labelsAfterCopy()];
+  // Copying again starts the two seconds again.
+  await phone.waitForTimeout(1_200);
+  seen.push(await labelsAfterCopy());
+  await phone.waitForTimeout(1_200);
+  seen.push(await labels());
+  await phone.waitForTimeout(1_200);
+  seen.push(await labels());
+  const idle = 'Copy / c copy markdown · esc close';
+  const copied = 'Copied / copied to clipboard ✓';
+  check(
+    'the Copy button and its hint reset two seconds after the last copy',
+    seen.join() === [idle, copied, copied, copied, idle].join(),
+    seen.join(' → '),
+  );
+  await phone.close();
+}
+
 // --- Legacy ?retro=1 clears reader cookie ---
 const legacyContext = await browser.newContext();
 await legacyContext.addCookies([
