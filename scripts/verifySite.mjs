@@ -871,6 +871,67 @@ check(
     (await rss.text()).includes('<rss version="2.0"'),
 );
 
+/** The desktop layout, with the whole archive reachable by scrolling. */
+const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
+  position === 'absolute' && placedByScript && inside && rows >= 4 && lastRow;
+
+// --- Short desktop viewport (devtools docked at the bottom, small window) ---
+// The manager and the CSS must agree on which layout applies: windows on the
+// desktop, the phone layout only for a coarse pointer.
+{
+  const short = await context.newPage();
+  await short.setViewportSize({ width: 1280, height: 420 });
+  const layout = () =>
+    short.evaluate(async () => {
+      const win = document.querySelector('[data-retro-window-id="term"]');
+      // Longer than the opening animation, which scales the window.
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const { top, bottom } = win.getBoundingClientRect();
+      const scroller = win.querySelector('.retro-terminal-content');
+      scroller.scrollTop = 1e6;
+      const all = [...win.querySelectorAll('[data-log-index]')];
+      const visible = all.filter(
+        (row) => {
+          const { y, height } = row.getBoundingClientRect();
+          const clip = scroller.getBoundingClientRect();
+          return y >= clip.top - 1 && y + height <= clip.bottom + 1;
+        },
+      );
+      return {
+        position: getComputedStyle(win).position,
+        placedByScript: win.style.height !== '',
+        inside: top >= 0 && bottom <= innerHeight,
+        rows: visible.length,
+        lastRow: visible.includes(all.at(-1)),
+      };
+    });
+  await short.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await short.waitForFunction(() => window.__osReady === true);
+  const desktop = await layout();
+  check(
+    'a short desktop viewport keeps the archive inside it and scrollable',
+    isUsableDesktop(desktop),
+    JSON.stringify(desktop),
+  );
+
+  // Same size, other pointer: no resize event tells the manager.
+  const cdp = await context.newCDPSession(short);
+  const setTouch = (enabled) =>
+    cdp.send('Emulation.setTouchEmulationEnabled', { enabled });
+  await setTouch(true);
+  const phone = await layout();
+  await setTouch(false);
+  const back = await layout();
+  check(
+    'switching between touch and mouse switches the whole layout',
+    phone.position === 'fixed' &&
+      !phone.placedByScript &&
+      isUsableDesktop(back),
+    JSON.stringify([phone, back]),
+  );
+  await short.close();
+}
+
 // --- Archive-agent intro (fresh context: no seen key) ---
 const introContext = await browser.newContext({
   viewport: { width: 1400, height: 900 },

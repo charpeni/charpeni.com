@@ -193,14 +193,15 @@ html:not([data-reader]) {
  * the profile card (--retro-term-top) and the footer (--retro-term-bottom),
  * between 400px and 620px tall, and is centred only when that keeps it
  * below the card. On short viewports the 400px floor wins and the window
- * extends over the footer, down to 20px from the edge. The two bands are
+ * extends over the footer, down to 20px from the edge. When not even the
+ * 160px minimum fits below the card it moves up over it. The two bands are
  * DEFAULT_TERM_INSETS in utils/windowGeometry.ts — keep them in sync
  * (tests/ssrWindowGeometry.test.mjs checks). */
 .retro-terminal-window--ssr:where([data-retro-window-id='term']) {
   --retro-term-top: 201px;
   --retro-term-bottom: 106px;
   --retro-term-h: clamp(
-    140px,
+    160px,
     max(
       calc(100vh - var(--retro-term-top) - var(--retro-term-bottom)),
       min(400px, calc(100vh - var(--retro-term-top) - 20px))
@@ -209,7 +210,13 @@ html:not([data-reader]) {
   );
   width: min(80vw, calc(100vw - 40px), var(--retro-term-fit-w, 100vw));
   height: var(--retro-term-h);
-  top: max(var(--retro-term-top), calc((100vh - var(--retro-term-h)) / 2));
+  top: max(
+    20px,
+    min(
+      max(var(--retro-term-top), calc((100vh - var(--retro-term-h)) / 2)),
+      calc(100vh - var(--retro-term-h) - 20px)
+    )
+  );
   bottom: auto;
   margin-block: 0;
 }
@@ -1629,6 +1636,18 @@ html:not([data-reader]) {
 .retro-terminal-desktop--window-maximized .retro-terminal-exit {
   visibility: hidden;
   pointer-events: none;
+}
+
+/* Too short for the home window to reach its 400px minimum below the profile
+ * card (201px band + 400px + 20px margin, see termVerticalGeom). The agent
+ * transcript would take most of what is left, or all of it: drop it, as the
+ * phone layout does, and keep the room for the posts. */
+@media (max-height: 620px) {
+  .retro-terminal-window[data-retro-window-id='term'] .retro-terminal-agent,
+  .retro-terminal-window[data-retro-window-id='term']
+    .retro-terminal-prompt-meta {
+    display: none;
+  }
 }
 
 /* Final responsive overrides must stay last so they win over component sections above. */

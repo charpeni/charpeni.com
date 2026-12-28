@@ -9,8 +9,19 @@
 export type WinGeom = { x: number; y: number; w: number; h: number };
 export type WinState = WinGeom & { id: string; z: number };
 
+/**
+ * When the phone layout applies: windows are placed by CSS alone and the
+ * manager writes no geometry. retro.css switches on the same query, so the
+ * two must stay identical. If only one of them says "phone", windows end up
+ * with no geometry at all (tests/ssrWindowGeometry.test.mjs checks).
+ */
+export const PHONE_MEDIA_QUERY =
+  '(max-width: 639px), (max-height: 500px) and (pointer: coarse)';
+
 export const MIN_W = 240;
-export const MIN_H = 140;
+/** Same as the windows' `min-height` in retro.css, which wins over anything
+ * smaller the manager sets. */
+export const MIN_H = 160;
 export const MAX_WINDOW_VH = 0.8;
 export const LEGACY_SHOW_WINDOW_W = 842;
 export const PRS_WINDOW_MAX_H = 720;
@@ -57,7 +68,8 @@ export const DEFAULT_TERM_INSETS: TermInsets = { top: 201, bottom: 106 };
 export const TERM_MAX_H = 620;
 /** Below this the archive shows too few rows to browse (about eight at
  * 400px), so on short viewports the window keeps this height and extends
- * over the footer instead. The profile card always stays clear. */
+ * over the footer instead. The profile card stays clear as long as MIN_H
+ * fits below it. */
 export const TERM_MIN_H = 400;
 /** Smallest gap left between a window and the viewport edge. */
 export const WINDOW_EDGE_MARGIN = 20;
@@ -66,7 +78,9 @@ export const WINDOW_EDGE_MARGIN = 20;
  * Vertical placement of the home window: as tall as the band between the
  * profile card and the footer allows (between TERM_MIN_H and TERM_MAX_H),
  * centred in the viewport when that keeps it clear of the card, otherwise
- * tucked right under the card. Pure — unit-tested.
+ * tucked right under the card. On viewports too short for even MIN_H below the
+ * card it moves up over the card, rather than hang off the bottom edge.
+ * Pure — unit-tested.
  */
 export function termVerticalGeom(
   vh: number,
@@ -78,7 +92,9 @@ export function termVerticalGeom(
     vh,
     Math.min(Math.max(room, floor), TERM_MAX_H),
   );
-  return { y: Math.max(insets.top, Math.round((vh - h) / 2)), h };
+  const y = Math.max(insets.top, Math.round((vh - h) / 2));
+  const lowest = vh - h - WINDOW_EDGE_MARGIN;
+  return { y: Math.max(WINDOW_EDGE_MARGIN, Math.min(y, lowest)), h };
 }
 
 export function showGeom(vw: number, vh: number): WinGeom {

@@ -29,6 +29,7 @@ import {
   githubGeom,
   legalGeom,
   notFoundGeom,
+  PHONE_MEDIA_QUERY,
   prsGeom,
   showGeom,
   STORAGE_KEY,
@@ -114,7 +115,8 @@ const shell = document.querySelector<HTMLElement>('.retro-terminal-shell');
 
 const vw = () => window.innerWidth;
 const vh = () => window.innerHeight;
-const isPhone = () => vw() < 640 || vh() <= 500;
+const phoneQuery = matchMedia(PHONE_MEDIA_QUERY);
+const isPhone = () => phoneQuery.matches;
 /** Phones at least this tall start with the About panel expanded — the
  * expanded card costs ~250px of top inset and the term window below it still
  * keeps a comfortable height. Shorter screens keep the collapsed toggle. */
@@ -1501,7 +1503,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   });
 
   let resizePending = false;
-  window.addEventListener('resize', () => {
+  const refitWindows = () => {
     if (resizePending) return;
     resizePending = true;
     requestAnimationFrame(() => {
@@ -1530,7 +1532,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       }
       render();
     });
-  });
+  };
+  window.addEventListener('resize', refitWindows);
+  // The layout can also switch at the same size, when a mouse is plugged in or
+  // a tablet leaves its keyboard.
+  phoneQuery.addEventListener('change', refitWindows);
 
   (window as unknown as { __osReady: boolean }).__osReady = true;
 
