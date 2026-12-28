@@ -2072,6 +2072,89 @@ html:not([data-reader]) {
   }
 }
 
+/* Printing. On screen the desktop is a fixed, clipped viewport whose windows
+ * scroll inside, so paper only got the first screenful. Print the focused
+ * window alone, as a document that flows over as many pages as it needs.
+ * Comes after the phone layout, which also matches narrow paper. */
+@media print {
+  .retro-terminal-shell,
+  .retro-terminal-desktop {
+    position: static;
+    height: auto;
+    overflow: visible;
+    background: none;
+  }
+  .retro-terminal-crt,
+  .retro-terminal-profile-toggle,
+  .retro-terminal-profile-icon,
+  .retro-terminal-desktop:not(.retro-terminal-desktop--empty)
+    .retro-terminal-profile,
+  .retro-terminal-footer,
+  .retro-terminal-launcher,
+  .retro-terminal-exit,
+  .retro-terminal-window:not(.retro-terminal-window--active),
+  .retro-terminal-titlebar,
+  .retro-terminal-window .retro-terminal-status,
+  .retro-terminal-resize,
+  .retro-terminal-window--active .retro-terminal-copy-mobile,
+  .retro-terminal-prose .copy-code-button,
+  .retro-terminal-comments {
+    display: none;
+  }
+  .retro-terminal-window--active {
+    position: static;
+    display: block;
+    /* The manager sizes windows with inline styles. */
+    width: auto !important;
+    height: auto !important;
+    min-width: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    animation: none;
+  }
+  .retro-terminal-show-scroll,
+  .retro-terminal-legal-window,
+  .retro-terminal-content,
+  .retro-terminal-prs-window,
+  .retro-terminal-prs-list,
+  .retro-terminal-gh-window,
+  .retro-terminal-gh-scroll {
+    display: block;
+    overflow: visible;
+    background: none;
+  }
+  /* The phone layout keeps room at the end for the reader-mode button, which
+   * could fill a last page with nothing on it. */
+  .retro-terminal-window--active[data-retro-window-id]
+    .retro-terminal-show-scroll {
+    padding-bottom: 0;
+  }
+  /* Paper can't scroll sideways or show a full title elsewhere: wrap what the
+   * screen clips. */
+  .retro-terminal-prose pre code,
+  .retro-terminal-prose .twoslash-meta-line {
+    width: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* Their label straddles the top border, where a page break would slice it:
+   * keep the box whole and the label inside. */
+  .retro-terminal-prose [data-callout],
+  .series-stack {
+    break-inside: avoid;
+  }
+  .retro-terminal-prose .callout-title,
+  .series-stack .series-stack-stamp {
+    top: 0;
+  }
+  .retro-terminal-msg,
+  .retro-terminal-gh-name,
+  .retro-terminal-prs-title {
+    white-space: normal;
+  }
+}
+
 }
 
 /* Unscoped: the terminal trigger renders in the reader-mode header. */
