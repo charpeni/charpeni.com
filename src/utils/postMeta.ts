@@ -14,9 +14,9 @@ type ImageMeta = Record<
   {
     size: number;
     mimeType: string;
+    width: number;
+    height: number;
     blurDataURL?: string;
-    width?: number;
-    height?: number;
     variants?: { w: number; path: string }[];
   }
 >;
@@ -46,12 +46,13 @@ export function sortByPublishedAt(posts: Post[]) {
 }
 
 /**
- * Social-preview image resolution, in the same priority order as the old
- * BlogLayout: custom banner (`image`) → generated per-post OG card
+ * Social-preview image resolution: explicit `ogImage` → custom banner
+ * (`image`) → generated per-post OG card
  * (public/static/images/<slug>/og.png, produced by scripts/generateOgImages)
  * → sitewide default (handled by the layout).
  */
 export function getOgImagePath(post: Post): string | undefined {
+  if (post.data.ogImage) return post.data.ogImage;
   if (post.data.image) return post.data.image;
   const ogImageRelative = `/static/images/${post.id}/og.png`;
   if (`/public${ogImageRelative}` in OG_CARDS) {
@@ -72,12 +73,14 @@ export function getBlurDataURL(image: string | undefined): string | undefined {
   return (imageMeta as ImageMeta)[image]?.blurDataURL;
 }
 
-/** Banner byte size + MIME type for RSS enclosures (same generated map). */
-export function getImageMeta(
-  image: string,
-): { size: number; mimeType: string } | undefined {
-  const entry = (imageMeta as ImageMeta)[image];
-  return entry ? { size: entry.size, mimeType: entry.mimeType } : undefined;
+/**
+ * Byte size + MIME type for RSS enclosures, and dimensions for og:image (same
+ * generated map). Undefined for images no post references.
+ */
+export function getImageMeta(image: string):
+  | { size: number; mimeType: string; width: number; height: number }
+  | undefined {
+  return (imageMeta as ImageMeta)[image];
 }
 
 /**
@@ -90,9 +93,7 @@ export function getResponsiveImage(
   image: string,
 ): { srcset: string; width: number; height: number } | undefined {
   const entry = (imageMeta as ImageMeta)[image];
-  if (!entry?.variants?.length || !entry.width || !entry.height) {
-    return undefined;
-  }
+  if (!entry?.variants?.length) return undefined;
   return {
     srcset: entry.variants.map((v) => `${v.path} ${v.w}w`).join(', '),
     width: entry.width,

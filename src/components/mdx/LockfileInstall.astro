@@ -1,0 +1,46 @@
+<figure
+  id="which-version-will-ci-install"
+  class="lockfile-vis lockfile-install not-prose"
+  data-formatter-install
+  data-phase="passed"
+  aria-label="A formatter upgrade in two apps"
+>
+  <div class="lv-head">
+    <strong class="lv-tab-file">A shared formatter upgrade</strong>
+    <button type="button" class="li-replay" aria-label="Replay the formatter upgrade" hidden>
+      <span aria-hidden="true">↻</span> Replay
+    </button>
+  </div>
+
+  <ul class="lv-tree" aria-label="Dependency trees">
+    <li class="lv-row" data-kind="manifest">shared/package.json</li>
+    <li class="lv-row">
+      <span class="lv-guide" aria-hidden="true">{'└─ '}</span>
+      <span class="lv-pkg">formatter <span class="li-original">1.0.0</span></span>
+      <span class="li-upgrade"><span class="lv-arrow">→</span> <strong>2.0.0</strong></span>
+    </li>
+    {
+      ['app-a', 'app-b'].map((app) => (
+        <>
+          <li class="lv-row" data-kind="manifest">{app}/bun.lock</li>
+          <li class="lv-row">
+            <span class="lv-guide" aria-hidden="true">{'└─ '}</span>
+            <span class="lv-pkg">shared <span class="lv-ver">file:../shared</span></span>
+          </li>
+          <li class="lv-row li-locked">
+            <span class="lv-guide" aria-hidden="true">{'   └─ '}</span>
+            <span class="lv-pkg">formatter <strong class="li-pin">1.0.0</strong></span>
+            <span class="lv-badges li-warning"><span class="lv-sev">stale</span></span>
+          </li>
+        </>
+      ))
+    }
+  </ul>
+
+  <figcaption class="lv-caption li-status">
+    <span data-at="before">Both app lockfiles record <code>formatter@1.0.0</code>.</span>
+    <span data-at="upgrade">The shared package requests <code>2.0.0</code>. The app lockfiles still say <code>1.0.0</code>.</span>
+    <span data-at="warning"><code>bun ci</code> warns about both stale entries and installs <code>1.0.0</code>.</span>
+    <span data-at="passed"><strong>CI passed.</strong> Bun warned, and both apps still installed <code>formatter@1.0.0</code>.</span>
+  </figcaption>
+</figure>

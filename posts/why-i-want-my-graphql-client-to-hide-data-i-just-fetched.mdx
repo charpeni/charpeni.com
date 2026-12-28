@@ -1,0 +1,168 @@
+---
+title: 'Why I Want My GraphQL Client to Hide Data I Just Fetched'
+publishedAt: '2026-12-16T12:00:00Z'
+summary: "I like to think of GraphQL fragments as grocery lists for my React components. With fragment masking, if a field isn't on your list, you don't get to read it, even if we fetched it."
+tags: ['graphql', 'react', 'typescript']
+series: 'Fragment Masking'
+---
+
+With GraphQL, I can compose my queries pretty much the same way I compose my React components.
+
+I like to think of [GraphQL fragments](https://graphql.org/learn/queries/#fragments) as grocery lists for my React components. Each component declares what it needs and I can combine everyone's lists into a single GraphQL query (one trip to the grocery store).
+
+Let's say you always put milk on your list for your coffee. I need milk for my cereal, but I never bother putting it on mine.
+
+That works pretty well until you start drinking your coffee black. 😅
+
+The next morning, I'm surprised there's no milk in the fridge. I'd gotten so used to it being there that I never really questioned why.
+
+With **fragment masking**, if a field isn't on my component's list, I don't get to read it, even if we fetched it for another component.
+
+That way, I can't accidentally rely on your component to fetch data for mine. You can safely remove a field from your fragment without knowing what I eat for breakfast.
+
+Without masking, I know when my component doesn't need a field anymore, but what about yours? I don't want to be the one who breaks it, so I leave the field in my fragment (or my query). It's just one field, after all.
+
+Years later, the GraphQL solution that was supposed to fix our “load the world” problem is doing exactly the opposite.
+
+## Colocating GraphQL fragments
+
+I'll reuse [an example I gave the GraphQL Code Generator team](https://github.com/dotansimha/graphql-code-generator/issues/9075). Our `<UserCard />` displays a user's name and renders a `<UserAvatar />`.
+
+Let's write each component's grocery list right next to it.
+
+```graphql
+# UserAvatar.tsx
+fragment UserAvatarUser on User {
+  avatarUrl
+}
+
+# UserCard.tsx
+fragment UserCardUser on User {
+  name
+  ...UserAvatarUser
+}
+```
+
+> [!TIP]
+> I like to use the component name (`UserCard`) followed by the GraphQL type (`User`). That's why `User` shows up twice in `UserCardUser`!
+
+Anywhere I render a card, I can spread `...UserCardUser` in my query.
+
+```graphql
+query GetUser($id: ID!) {
+  user(id: $id) {
+    ...UserCardUser
+  }
+}
+```
+
+GraphQL follows `...UserCardUser` to get `name`, then `...UserAvatarUser` to get `avatarUrl`. Both fields end up on the same `user` object in the response.
+
+If `<UserAvatar />` needs another field, I can add it to its fragment and every query using it picks it up. Good luck finding all the places we display an avatar otherwise!
+
+## Can we add a link to the photo?
+
+I'd like a “View photo” link right under the user's name in `<UserCard />`.
+
+Without fragment masking, I even get autocompletion for `user.avatarUrl`, so naturally, that's what I use.
+
+```tsx
+function UserCard({ user }: UserCardProps) {
+  return (
+    <div>
+      <UserAvatar user={user} />
+      <div>{user.name}</div>
+      <a href={user.avatarUrl}>View photo</a>
+    </div>
+  );
+}
+```
+
+The link works, TypeScript is happy and I didn't have to touch a single GraphQL fragment!
+
+Now, let's say someone on the team realizes we're downloading hundreds of pictures to display 24×24 avatars in a list. Oops. They update `<UserAvatar />` to display people's initials instead.
+
+```diff
+ fragment UserAvatarUser on User {
+-  avatarUrl
++  initials
+ }
+```
+
+Which is exactly the kind of change I was bragging about being able to make a few paragraphs ago.
+
+Before switching to initials, try enabling fragment masking below. The query, both fragments and the server response stay exactly the same.
+
+<FragmentMasking />
+
+You can still see my picture, but you can't click on “View photo”. Both components need `avatarUrl` and only `<UserAvatar />` has it on its grocery list.
+
+Now, disable fragment masking and switch `<UserAvatar />` to initials. My link is broken again, but this time, `avatarUrl` is gone from the response altogether. Nobody's asking for it!
+
+## Developer experience
+
+If you're thinking that TypeScript will complain about my link once we regenerate our types, you're right!
+
+I'd much rather have gotten that error **when I added the link**. Why should the person optimizing avatars have to figure out what I was doing in `<UserCard />`?
+
+Reset the example and turn on fragment masking. I can pass `data.user` to `<UserCard />`, but I can't read `data.user.name`. To do so, I'd have to ask for `name` alongside `...UserCardUser` in my query.
+
+Same thing one level down. In `<UserCard />`, I can read `user.name` and pass a reference to `<UserAvatar />`, but TypeScript complains as soon as I access `user.avatarUrl`.
+
+```typescript twoslash
+// @errors: 2339
+type UserCardUserFragment = {
+  name: string;
+  ' $fragmentRefs'?: { UserAvatarUserFragment: { avatarUrl: string } };
+};
+declare const user: UserCardUserFragment;
+// ---cut---
+user.name;
+user.avatarUrl;
+```
+
+I should've added `avatarUrl` to the card's fragment along with my link.
+
+```diff
+ fragment UserCardUser on User {
+   name
++  avatarUrl
+   ...UserAvatarUser
+ }
+```
+
+Yes, I'm asking for `avatarUrl` twice. GraphQL [merges those selections](https://spec.graphql.org/October2021/#sec-Field-Selection-Merging), so I only get it once in the response.
+
+With GraphQL Code Generator, the masking happens at the type level. I [put together two examples](https://github.com/dotansimha/graphql-code-generator/discussions/9271#discussioncomment-5565644), one [with fragment masking](https://github.com/SimonPringleWallace/code-gen-issue/pull/2) and one [without](https://github.com/SimonPringleWallace/code-gen-issue/pull/3).
+
+[Apollo Client calls this data masking](https://www.apollographql.com/docs/react/v3/data/fragments#data-masking) and can hide those fields at runtime too. Your browser still receives them, so please don't use this to hide sensitive information.
+
+## User experience
+
+Go back to the tree, add `avatarUrl` to `UserCardUser` and switch `<UserAvatar />` to initials again. You should see “NC” and still be able to click on “View photo”.
+
+I can now look up your name on my phone without downloading hundreds of pictures. If I do click on “View photo”, I only download yours.
+
+Granted, switching to initials is what saved us all those image requests. What I like about fragment masking is that you didn't even have to know about my link to keep it working.
+
+If we ever remove “View photo” from `<UserCard />`, I can take `avatarUrl` off its grocery list in the same PR.
+
+Watch the server response as you uncheck “Add `avatarUrl` to UserCardUser”. That's one less URL to download per user in that list.
+
+## Agent experience
+
+These days, there's a good chance I'd [ask an agent](/blog/ai-turned-every-engineer-into-a-tech-lead-most-dont-know-it-yet) to add that link for me.
+
+> Add a “View photo” link under the user's name on the user card.
+
+If I got a one-line diff adding that `<a>` tag, I'm pretty sure I'd approve it. I mean, I wrote it.
+
+Without masking, the agent could run the type checker, open the app, click on “View photo” and tell me everything works. And it'd be right!
+
+With masking, TypeScript points the agent to the line it just added in `UserCard.tsx`. It can add `avatarUrl` to the fragment a few lines above, regenerate the types and run the type checker again. I don't have to explain any of this in `AGENTS.md`.
+
+Now, nothing prevents the agent from adding the link in `<UserAvatar />`. That would type-check too, and I'd end up with a “View photo” link next to every single avatar in the app. I'd still open the deploy preview before approving the PR.
+
+I was pretty happy to get that TypeScript error in `UserCard.tsx`. I was a little less excited when I first tried enabling fragment masking at [Shortcut](https://shortcut.com) and got about a thousand of them. 😅
+
+How could I [start using fragment masking in one component](/blog/adopting-fragment-masking-one-component-at-a-time) without having to migrate the entire app first?

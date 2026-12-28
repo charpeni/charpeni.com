@@ -47,6 +47,10 @@ const firstPage = pages[0];
           >
             👋 Hi, I'm Nicolas Charpentier
           </h1>
+          {/* Visually the bio reads straight off the H1; the hidden headings
+              give crawlers (and screen readers) the section structure the
+              design implies. */}
+          <h2 class="sr-only">About</h2>
           <div class="lg:flex lg:items-start lg:gap-8">
             <div class="flex-1">
               <p
@@ -95,6 +99,7 @@ const firstPage = pages[0];
                   className="text-korey decoration-korey"
                 />.
               </p>
+              <h3 class="sr-only">Elsewhere</h3>
               <div
                 class="mt-4 md:mt-8 flex flex-wrap md:flex-nowrap items-center justify-center lg:justify-start gap-2"
               >
@@ -285,14 +290,33 @@ const firstPage = pages[0];
       return inFlight;
     };
 
-    const show = async (page: number, scroll: boolean) => {
+    // The page asked for last. Pages can load in any order, and only this one
+    // may be shown. It is also what older/newer count from, so clicking twice
+    // while a page loads moves by two.
+    let latest = { page: 1 };
+    let shown = 1;
+    const show = async (
+      page: number,
+      { fromPager }: { fromPager: boolean },
+    ) => {
       const p = clamp(page);
+      const request = { page: p };
+      latest = request;
       try {
         await ensureGroup(p);
       } catch {
         // Fetch failed (offline, deploy in flight) — keep the current page
-        // rather than blanking the list.
+        // and its URL rather than blanking the list.
+        if (request === latest) latest = { page: shown };
         return;
+      }
+      if (request !== latest) return;
+      shown = p;
+      if (fromPager) {
+        const url = new URL(location.href);
+        if (p === 1) url.searchParams.delete('page');
+        else url.searchParams.set('page', String(p));
+        if (url.href !== location.href) history.pushState({}, '', url);
       }
       for (const g of groupHost.querySelectorAll<HTMLElement>('[data-page]')) {
         g.hidden = Number(g.dataset.page) !== p;
@@ -306,21 +330,18 @@ const firstPage = pages[0];
       document
         .querySelector('meta[name="robots"]')
         ?.setAttribute('content', p > 1 ? 'noindex, follow' : 'index, follow');
-      if (scroll) header?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (fromPager) {
+        header?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     };
-    const go = (page: number) => {
-      const p = clamp(page);
-      const url = new URL(location.href);
-      if (p === 1) url.searchParams.delete('page');
-      else url.searchParams.set('page', String(p));
-      history.pushState({}, '', url);
-      void show(p, true);
-    };
+    const go = (step: number) =>
+      void show(latest.page + step, { fromPager: true });
+    const showFromUrl = () => void show(current(), { fromPager: false });
 
-    prev?.addEventListener('click', () => go(current() - 1));
-    next?.addEventListener('click', () => go(current() + 1));
-    window.addEventListener('popstate', () => void show(current(), false));
-    void show(current(), false);
+    prev?.addEventListener('click', () => go(-1));
+    next?.addEventListener('click', () => go(1));
+    window.addEventListener('popstate', showFromUrl);
+    showFromUrl();
     // Warm the next page once the browser is idle so the first "older" click
     // doesn't wait on the network. One page only — prefetching all of them
     // would re-create the cost this split removed, just off the main path.

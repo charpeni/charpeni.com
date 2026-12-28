@@ -7,12 +7,21 @@
  */
 
 export type WinGeom = { x: number; y: number; w: number; h: number };
-export type WinState = WinGeom & { id: string; z: number };
 
-export const MIN_W = 240;
-export const MIN_H = 140;
+/**
+ * When the phone layout applies: windows are placed by CSS alone and the
+ * manager writes no geometry. retro.css switches on the same query, so the
+ * two must stay identical. If only one of them says "phone", windows end up
+ * with no geometry at all (tests/ssrWindowGeometry.test.mjs checks).
+ */
+export const PHONE_MEDIA_QUERY =
+  '(max-width: 639px), (max-height: 500px) and (pointer: coarse)';
+
+/** Same as the windows' `min-width` and `min-height` in retro.css, which win
+ * over anything smaller the manager sets. */
+export const MIN_W = 260;
+export const MIN_H = 160;
 export const MAX_WINDOW_VH = 0.8;
-export const LEGACY_SHOW_WINDOW_W = 842;
 export const PRS_WINDOW_MAX_H = 720;
 export const PRS_WINDOW_ID = 'latest-prs';
 export const GRAPH_MAIN_X = 7;
@@ -29,6 +38,61 @@ export function maxWindowHeight(vh: number): number {
 
 export function clampWindowHeight(vh: number, h: number): number {
   return Math.min(Math.max(MIN_H, h), maxWindowHeight(vh));
+}
+
+/**
+ * Vertical bands the home (archive) window stays out of, measured from the
+ * top and bottom edges of the viewport. The profile card sits in the top band
+ * and the footer in the bottom one. Both live on the desktop, behind every
+ * window, so a window placed over them hides them.
+ */
+export type TermInsets = { top: number; bottom: number };
+
+/** Breathing room between the home window and the card / footer. */
+export const TERM_INSET_GAP = 16;
+
+/**
+ * Bands for the desktop layout (viewports wider than 900px), where the card
+ * and the footer have a fixed size: the card starts 56px from the top and is
+ * 129px tall, the footer is 58px tall and sits 32px from the bottom, plus the
+ * gap on each side. The pre-hydration CSS (retro.css, `--ssr`) hard-codes the
+ * same two numbers. The window manager measures the real elements instead,
+ * which yields these values on desktop and the right ones on narrower
+ * viewports, where the card's links wrap and make it taller (the CSS
+ * approximates those with a second pair under its 900px media query).
+ */
+export const DEFAULT_TERM_INSETS: TermInsets = { top: 201, bottom: 106 };
+
+export const TERM_MAX_H = 620;
+/** Below this the archive shows too few rows to browse (about eight at
+ * 400px), so on short viewports the window keeps this height and extends
+ * over the footer instead. The profile card stays clear as long as MIN_H
+ * fits below it. */
+export const TERM_MIN_H = 400;
+/** Smallest gap left between a window and the viewport edge. */
+export const WINDOW_EDGE_MARGIN = 20;
+
+/**
+ * Vertical placement of the home window: as tall as the band between the
+ * profile card and the footer allows (between TERM_MIN_H and TERM_MAX_H),
+ * centred in the viewport when that keeps it clear of the card, otherwise
+ * tucked right under the card. On viewports too short for even MIN_H below the
+ * card it moves up over the card, rather than hang off the bottom edge.
+ * Pure — unit-tested.
+ */
+export function termVerticalGeom(
+  vh: number,
+  insets: TermInsets = DEFAULT_TERM_INSETS,
+): { y: number; h: number } {
+  const room = vh - insets.top - insets.bottom;
+  const floor = Math.min(TERM_MIN_H, vh - insets.top - WINDOW_EDGE_MARGIN);
+  const h = clampWindowHeight(
+    vh,
+    Math.min(Math.max(room, floor), TERM_MAX_H),
+  );
+  const y = Math.max(insets.top, Math.round((vh - h) / 2));
+  const lowest = vh - h - WINDOW_EDGE_MARGIN;
+  return { y: Math.max(WINDOW_EDGE_MARGIN, Math.min(y, lowest)), h };
 }
 
 export function showGeom(vw: number, vh: number): WinGeom {
@@ -48,6 +112,17 @@ export function showGeom(vw: number, vh: number): WinGeom {
 export function prsGeom(vw: number, vh: number): WinGeom {
   const w = Math.max(MIN_W, Math.min(920, vw - 48));
   const h = clampWindowHeight(vh, Math.min(PRS_WINDOW_MAX_H, vh - 64));
+  return {
+    x: Math.max(20, Math.round((vw - w) / 2)),
+    y: Math.max(20, Math.round((vh - h) / 2)),
+    w,
+    h,
+  };
+}
+
+export function githubGeom(vw: number, vh: number): WinGeom {
+  const w = Math.max(MIN_W, Math.min(860, vw - 48));
+  const h = clampWindowHeight(vh, vh - 40);
   return {
     x: Math.max(20, Math.round((vw - w) / 2)),
     y: Math.max(20, Math.round((vh - h) / 2)),
@@ -123,23 +198,28 @@ export function clampCursor(next: number, length: number): number {
   return Math.max(0, Math.min(next, length - 1));
 }
 
-/** Re-fit a window into the viewport after a resize (show windows widen to
- * the article width when the viewport allows). Pure. */
-export function clampWinToViewport(
-  win: WinState,
+/**
+ * Fit a window into the viewport after a browser resize: the default geometry
+ * for that viewport, except for what the user chose by dragging the window. It
+ * moves back into view first, and shrinks only when it doesn't fit.
+ *
+ * Pass the geometry the user chose, not the one from the last call: a window
+ * squeezed into a small viewport has to come back when the viewport grows.
+ * Pure — unit-tested.
+ */
+export function fitToViewport(
+  defaults: WinGeom,
+  chosen: Partial<WinGeom>,
   vw: number,
   vh: number,
-): WinState {
-  const h = Math.min(win.h, maxWindowHeight(vh));
-  if (win.id.startsWith('show:') && vw >= 640 && win.w < 640) {
-    return { ...win, ...showGeom(vw, vh) };
-  }
-  const targetW =
-    win.id.startsWith('show:') && win.w >= LEGACY_SHOW_WINDOW_W
-      ? Math.max(win.w, showGeom(vw, vh).w)
-      : win.w;
-  const w = Math.max(MIN_W, Math.min(targetW, vw - win.x));
-  const x = Math.max(0, Math.min(win.x, vw - Math.min(w, 40)));
-  const y = Math.max(0, Math.min(win.y, vh - h));
-  return { ...win, x, y, w, h };
+): WinGeom {
+  const wanted = { ...defaults, ...chosen };
+  const w = Math.max(MIN_W, Math.min(wanted.w, vw));
+  const h = Math.max(MIN_H, Math.min(wanted.h, maxWindowHeight(vh)));
+  return {
+    x: Math.max(0, Math.min(wanted.x, vw - w)),
+    y: Math.max(0, Math.min(wanted.y, vh - h)),
+    w,
+    h,
+  };
 }
