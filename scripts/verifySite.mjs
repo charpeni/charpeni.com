@@ -514,6 +514,49 @@ check(
 );
 await page.screenshot({ path: 'docs/desktop-home.png' });
 
+// --- Maximized is a choice: an empty desktop must not turn it on ---
+{
+  const tab = await context.newPage();
+  await tab.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await tab.waitForFunction(() => window.__osReady === true);
+  const state = () =>
+    tab.evaluate(() => ({
+      visible: [
+        ...document.querySelectorAll(
+          '.retro-terminal-window:not(.retro-terminal-window--minimized)',
+        ),
+      ]
+        .map(
+          (win) =>
+            win.dataset.retroWindowId +
+            (win.classList.contains('retro-terminal-window--maximized')
+              ? ' maximized'
+              : ''),
+        )
+        .join(),
+      stored: JSON.parse(localStorage.getItem('retro-terminal-state:v1') ?? '{}')
+        .maximized,
+    }));
+  // Minimizes the archive, which empties the desktop.
+  await tab.keyboard.press('Escape');
+  const minimized = await state();
+  await tab.click('[data-open-legal="disclaimer"]');
+  await tab.waitForTimeout(600);
+  const opened = await state();
+  // Closes the last window, which empties it again.
+  await tab.keyboard.press('Escape');
+  const closed = await state();
+  check(
+    'a window opened after the last one is gone is not maximized',
+    minimized.visible === '' &&
+      opened.visible === 'legal:disclaimer' &&
+      closed.visible === '' &&
+      ![minimized, opened, closed].some(({ stored }) => stored),
+    JSON.stringify({ minimized, opened, closed }),
+  );
+  await tab.close();
+}
+
 // --- Tier 4: soft term-close (minimize + launcher, no reload) ---
 await page.evaluate(() => {
   window.__probe = 'alive';
