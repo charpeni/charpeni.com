@@ -1548,10 +1548,10 @@ check(
 // --- Accept: text/markdown content negotiation (src/worker.ts) ---
 // Needs the worker in front of the pages: `pnpm preview` or a deployment, not
 // `astro dev`. Never skipped, or losing the worker would go unnoticed.
-const negotiate = async (path, accept, method = 'GET') => {
+const negotiate = async (path, accept, { method = 'GET', headers } = {}) => {
   const response = await page.request.fetch(`${BASE}${path}`, {
     method,
-    headers: { accept },
+    headers: { accept, ...headers },
     maxRedirects: 0,
   });
   const header = (name) => response.headers()[name] ?? '';
@@ -1564,7 +1564,9 @@ const negotiate = async (path, accept, method = 'GET') => {
     // A cache could give one client the format of another without it.
     negotiated: `${response.status()} ${type}${vary.includes('accept') ? '' : ', no Vary: Accept'}`,
     location: header('location'),
-    csp: header('content-security-policy'),
+    // The site's headers, from public/_headers.
+    secure: header('content-security-policy').includes("default-src 'self'"),
+    etag: header('etag'),
     body: await response.text(),
   };
 };
@@ -1575,21 +1577,27 @@ check(
     homeMd.body === (await indexMd.text()),
   homeMd.negotiated,
 );
+const browserAccept =
+  'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
 const postMd = await negotiate(mdPost, 'text/markdown');
 check(
   'a post serves its .md file to a client that prefers Markdown',
   postMd.negotiated === '200 text/markdown' && postMd.body === (await md.text()),
   postMd.negotiated,
 );
-const postHtml = await negotiate(
-  mdPost,
-  'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-);
+const postHtml = await negotiate(mdPost, browserAccept);
 check(
   'a browser gets HTML, with its security headers',
-  postHtml.negotiated === '200 text/html' &&
-    postHtml.csp.includes("default-src 'self'"),
+  postHtml.negotiated === '200 text/html' && postHtml.secure,
   postHtml.negotiated,
+);
+const revisit = await negotiate(mdPost, browserAccept, {
+  headers: { 'if-none-match': postHtml.etag },
+});
+check(
+  'a browser that has the page already gets a 304',
+  revisit.result.startsWith('304 ') && revisit.body === '',
+  revisit.result,
 );
 const weightedMd = await negotiate(
   mdPost,
@@ -1608,15 +1616,28 @@ check(
 const notAcceptable = await negotiate(mdPost, 'application/json');
 check(
   'a client that accepts neither format gets a 406',
-  notAcceptable.negotiated === '406 text/plain',
+  notAcceptable.negotiated === '406 text/plain' && notAcceptable.secure,
   notAcceptable.negotiated,
 );
 const missingMd = await negotiate('/definitely-not-a-page', 'text/markdown');
 check(
   'an unknown path answers in Markdown, with links to recover',
   missingMd.negotiated === '404 text/markdown' &&
+    missingMd.secure &&
     /\]\(https?:[^)\s]+\/llms\.txt\)/.test(missingMd.body),
   missingMd.negotiated,
+);
+const missingHtml = [];
+for (const path of ['/nope', '/blog/nope', '/blog/nope.md', '/blog/nope/content']) {
+  const { negotiated, body } = await negotiate(path, browserAccept);
+  if (negotiated !== '404 text/html' || !body.includes('<h1')) {
+    missingHtml.push(`${path}: ${negotiated}, ${body.length} bytes`);
+  }
+}
+check(
+  'a browser gets the 404 page at every unknown path',
+  missingHtml.length === 0,
+  missingHtml.join('; '),
 );
 const directMd = await negotiate(`${mdPost}.md`, 'text/html');
 check(
@@ -1625,18 +1646,45 @@ check(
     directMd.body === (await md.text()),
   directMd.result,
 );
-const trailingSlash = await negotiate(`${mdPost}/`, 'text/markdown');
+// Going through the worker must not hide the redirects of the asset layer.
+const wrongRedirects = [];
+for (const [path, status, target] of [
+  [`${mdPost}/`, 307, mdPost],
+  [`${mdPost}.html`, 307, mdPost],
+  [
+    '/blog/enforce-best-practices-incrementally',
+    301,
+    '/blog/enforce-best-practices-incrementally-with-betterer',
+  ],
+]) {
+  for (const accept of [browserAccept, 'text/markdown', 'application/json']) {
+    const { result, location } = await negotiate(path, accept);
+    if (
+      !result.startsWith(`${status} `) ||
+      new URL(location, BASE).pathname !== target
+    ) {
+      wrongRedirects.push(`${path} (${accept}): ${result} ${location}`);
+    }
+  }
+}
 check(
-  'a trailing slash redirects to the post before any negotiation',
-  /^30[78] /.test(trailingSlash.result) &&
-    new URL(trailingSlash.location, BASE).pathname === mdPost,
-  `${trailingSlash.result} ${trailingSlash.location}`,
+  'renamed posts and other forms of a post URL redirect, whatever is accepted',
+  wrongRedirects.length === 0,
+  wrongRedirects.join('; '),
 );
-const headMd = await negotiate(mdPost, 'text/markdown', 'HEAD');
+const headMd = await negotiate(mdPost, 'text/markdown', {
+  method: 'HEAD',
+});
 check(
   'HEAD answers like GET, without a body',
   headMd.negotiated === '200 text/markdown' && headMd.body === '',
   headMd.negotiated,
+);
+const posted = await negotiate(mdPost, browserAccept, { method: 'POST' });
+check(
+  'a page can only be read: POST gets a 405',
+  posted.result.startsWith('405 '),
+  posted.result,
 );
 const prs = await negotiate('/api/latestPrs', 'text/markdown');
 check(
