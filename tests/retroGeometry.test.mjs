@@ -5,13 +5,14 @@ import {
   clampCursor,
   clampMove,
   clampResize,
-  clampWinToViewport,
+  fitToViewport,
   graphWidth,
   legalGeom,
   maxWindowHeight,
   notFoundGeom,
   prsGeom,
   showGeom,
+  termVerticalGeom,
 } from '../src/utils/windowGeometry.ts';
 
 test('clampCursor stays within [0, length-1]', () => {
@@ -49,10 +50,10 @@ test('clampResize honours min sizes and viewport', () => {
     w: 350,
     h: 350,
   });
-  // Shrunk below minimums → clamped to MIN_W (240) / MIN_H (140).
+  // Shrunk below minimums → clamped to MIN_W (260) / MIN_H (160).
   assert.deepEqual(clampResize(origin, -500, -500, 1400, 900, 'show:x'), {
-    w: 240,
-    h: 140,
+    w: 260,
+    h: 160,
   });
 });
 
@@ -71,12 +72,113 @@ test('geometry presets are centred and viewport-fitted', () => {
   assert.equal(showGeom(400, 900).w, 400 - 48);
 });
 
-test('clampWinToViewport re-fits a show window that shrank below 640', () => {
-  const win = { id: 'show:x', z: 1, x: 20, y: 20, w: 500, h: 400 };
-  const fitted = clampWinToViewport(win, 1400, 900);
+test('the home window never opens over the profile card', () => {
+  // Desktop bands: the card ends at 185px, the footer starts 90px from the
+  // bottom, and each keeps a 16px gap (DEFAULT_TERM_INSETS).
+  for (const vh of [520, 600, 690, 720, 768, 800, 900, 1000, 1080, 1440]) {
+    const { y, h } = termVerticalGeom(vh);
+    assert.ok(y >= 201, `${vh}: starts below the card (y=${y})`);
+    assert.ok(y + h <= vh - 20, `${vh}: stays inside the viewport (${y + h})`);
+  }
+});
+
+test('the home window clears the footer from 720px of height up', () => {
+  for (const vh of [720, 768, 800, 900, 1000, 1080, 1440]) {
+    const { y, h } = termVerticalGeom(vh);
+    assert.ok(y + h <= vh - 106, `${vh}: ends above the footer (${y + h})`);
+  }
+  // Tucked under the card, filling the band.
+  assert.deepEqual(termVerticalGeom(720), { y: 201, h: 413 });
+  assert.deepEqual(termVerticalGeom(900), { y: 201, h: 593 });
+  // Tall viewports: full height and centred, as before.
+  assert.deepEqual(termVerticalGeom(1080), { y: 230, h: 620 });
+  assert.deepEqual(termVerticalGeom(1440), { y: 410, h: 620 });
+});
+
+test('on short viewports the home window keeps a usable height', () => {
+  // The band alone would leave 383px and 293px: the 400px floor takes over
+  // and the window extends over the footer, never past 20px from the edge.
+  assert.deepEqual(termVerticalGeom(690), { y: 201, h: 400 });
+  assert.deepEqual(termVerticalGeom(600), { y: 201, h: 379 });
+});
+
+test('on very short viewports the home window stays inside the viewport', () => {
+  // A desktop browser with its devtools docked at the bottom.
+  assert.deepEqual(termVerticalGeom(480), { y: 201, h: 259 });
+  assert.deepEqual(termVerticalGeom(381), { y: 201, h: 160 });
+  // No room left under the card: overlap it instead of the bottom edge.
+  assert.deepEqual(termVerticalGeom(300), { y: 120, h: 160 });
+  for (let vh = 200; vh <= 1440; vh += 1) {
+    const { y, h } = termVerticalGeom(vh);
+    assert.ok(y >= 20 && y + h <= vh - 20, `${vh}: y=${y} h=${h}`);
+  }
+});
+
+test('the home window follows measured bands (a taller, wrapped card)', () => {
+  assert.deepEqual(termVerticalGeom(900, { top: 240, bottom: 94 }), {
+    y: 240,
+    h: 566,
+  });
+  // No card or footer to avoid: back to a centred 620px window.
+  assert.deepEqual(termVerticalGeom(900, { top: 20, bottom: 20 }), {
+    y: 140,
+    h: 620,
+  });
+});
+
+test('fitToViewport keeps an untouched window at its default', () => {
+  for (const [vw, vh] of [
+    [1400, 900],
+    [700, 600],
+    [1400, 900],
+    [1920, 1200],
+  ]) {
+    for (const geom of [showGeom, prsGeom, legalGeom, notFoundGeom]) {
+      const defaults = geom(vw, vh);
+      assert.deepEqual(fitToViewport(defaults, {}, vw, vh), defaults);
+    }
+  }
+});
+
+test('fitToViewport squeezes a resized window and gives its size back', () => {
+  const chosen = { x: 300, y: 100, w: 800, h: 700 };
+  const fit = (vw, vh) => fitToViewport(showGeom(vw, vh), chosen, vw, vh);
+  assert.deepEqual(fit(700, 600), { x: 0, y: 100, w: 700, h: 480 });
+  assert.deepEqual(fit(1400, 900), chosen);
+});
+
+test('fitToViewport moves a window back into view instead of narrowing it', () => {
+  // Dragged past the right and bottom edges of a 1400x900 viewport.
+  const chosen = { x: 1000, y: 700 };
+  assert.deepEqual(fitToViewport(showGeom(1399, 900), chosen, 1399, 900), {
+    x: 485,
+    y: 180,
+    w: 914,
+    h: 720,
+  });
+});
+
+test('fitToViewport counts with the minimum size, even in a tiny viewport', () => {
+  const chosen = { x: 1043, y: 500, w: 100, h: 100 };
+  assert.deepEqual(fitToViewport(showGeom(1000, 176), chosen, 1000, 176), {
+    x: 740,
+    y: 16,
+    w: 260,
+    h: 160,
+  });
+});
+
+test('fitToViewport respects a post window made narrower than 640px', () => {
+  const chosen = { x: 20, y: 20, w: 500, h: 400 };
   assert.deepEqual(
-    { x: fitted.x, y: fitted.y, w: fitted.w, h: fitted.h },
-    showGeom(1400, 900),
-    'a sub-640 show window snaps back to the article width',
+    fitToViewport(showGeom(1400, 900), chosen, 1400, 900),
+    chosen,
   );
+});
+
+test('fitToViewport keeps the position of a moved window, at its default size', () => {
+  const chosen = { x: 40, y: 60 };
+  const fit = (vw, vh) => fitToViewport(showGeom(vw, vh), chosen, vw, vh);
+  assert.deepEqual(fit(1400, 900), { x: 40, y: 60, w: 914, h: 720 });
+  assert.deepEqual(fit(700, 600), { x: 40, y: 60, w: 652, h: 480 });
 });

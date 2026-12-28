@@ -1,3 +1,9 @@
+import { extractFrontmatter } from '@astrojs/markdown-remark';
+import remarkMdx from 'remark-mdx';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+import { visit } from 'unist-util-visit';
+
 /**
  * Rewrites root-relative URLs in raw MDX/Markdown content to absolute URLs
  * prefixed with the site's origin. Used by the markdown API endpoint so that
@@ -29,6 +35,9 @@
  * YAML parser.
  */
 
+// The build compiles posts as MDX, so this finds the same code as the site.
+const mdxParser = unified().use(remarkParse).use(remarkMdx);
+
 // Match `](/path)` and `](/path "title")`. The `(?!\/)` lookahead excludes
 // protocol-relative URLs like `//cdn.example.com` which also start with `/`.
 const ROOT_RELATIVE_LINK_RE = /\]\((\/(?!\/)[^)\s]*)((?:\s+"[^"]*")?)\)/g;
@@ -48,12 +57,6 @@ const JSX_ATTR_STRING_RE =
 // match template literals whose content is purely a static path.
 const JSX_ATTR_EXPRESSION_RE =
   /(?<![\w-])(src|href|poster|srcSet)=\{(["'])(\/(?!\/)[^"']*)\2\}|(?<![\w-])(src|href|poster|srcSet)=\{`(\/(?!\/)[^`$]*)`\}/g;
-
-// Combined pattern that matches anything we want to leave untouched in prose:
-// either a fenced code block (``` … ```) or an inline code span (` … `).
-// Used with `String.split` so the captured groups become odd-indexed entries
-// in the resulting array. Even-indexed entries are then safe to transform.
-const PROTECTED_REGIONS_RE = /(```[^\n]*\n[\s\S]*?\n```|`[^`\n]*`)/g;
 
 function rewriteJsxAttributes(input: string, siteUrl: string): string {
   return input
@@ -83,30 +86,23 @@ function rewriteJsxAttributes(input: string, siteUrl: string): string {
 }
 
 function absolutizeBody(body: string, siteUrl: string): string {
-  // JSX-attribute rewrites run first, before splitting on protected regions.
-  // This is necessary because JSX template literals (`src={`/path`}`) use
-  // backticks that the inline-code regex would otherwise match, hiding the
-  // attribute from later passes. The trade-off: a JSX attribute literally
-  // present inside a code-fenced sample would also be rewritten. No current
-  // post does this, and if one ever does the fix is to escape it differently
-  // in the sample.
-  const withJsxRewrites = rewriteJsxAttributes(body, siteUrl);
+  const rewrite = (text: string) =>
+    rewriteJsxAttributes(text, siteUrl).replaceAll(
+      ROOT_RELATIVE_LINK_RE,
+      (_match, path: string, titleSuffix: string) =>
+        `](${siteUrl}${path}${titleSuffix})`,
+    );
 
-  const segments = withJsxRewrites.split(PROTECTED_REGIONS_RE);
-
-  return segments
-    .map((segment, index) => {
-      // Odd-indexed segments are protected (fenced code or inline code) —
-      // leave them untouched so code samples aren't accidentally rewritten.
-      if (index % 2 === 1) return segment;
-
-      return segment.replaceAll(
-        ROOT_RELATIVE_LINK_RE,
-        (_match, path: string, titleSuffix: string) =>
-          `](${siteUrl}${path}${titleSuffix})`,
-      );
-    })
-    .join('');
+  // Rewrite what is between the code, and copy the code as it is.
+  let result = '';
+  let position = 0;
+  visit(mdxParser.parse(body), ['code', 'inlineCode'], (node) => {
+    const start = node.position!.start.offset!;
+    const end = node.position!.end.offset!;
+    result += rewrite(body.slice(position, start)) + body.slice(start, end);
+    position = end;
+  });
+  return result + rewrite(body.slice(position));
 }
 
 function absolutizeFrontmatter(frontmatter: string, siteUrl: string): string {
@@ -125,19 +121,14 @@ export function absolutizeMarkdownLinks(raw: string, siteUrl: string): string {
   // produce `//path`.
   const normalizedSiteUrl = siteUrl.replace(/\/$/, '');
 
-  // Detect a frontmatter block at the very top of the file: a line consisting
-  // of `---`, content, then another line of `---`.
-  const frontmatterMatch = raw.match(/^(---\n)([\s\S]*?\n)(---\n)([\s\S]*)$/);
-  if (!frontmatterMatch) {
-    return absolutizeBody(raw, normalizedSiteUrl);
-  }
-
-  const [, openFence, frontmatter, closeFence, body] = frontmatterMatch;
+  // Split where Astro does, so the YAML never reaches the MDX parser.
+  const frontmatter = extractFrontmatter(raw);
+  const bodyStart = frontmatter
+    ? raw.indexOf(frontmatter) + frontmatter.length + '---'.length
+    : 0;
 
   return (
-    openFence +
-    absolutizeFrontmatter(frontmatter, normalizedSiteUrl) +
-    closeFence +
-    absolutizeBody(body, normalizedSiteUrl)
+    absolutizeFrontmatter(raw.slice(0, bodyStart), normalizedSiteUrl) +
+    absolutizeBody(raw.slice(bodyStart), normalizedSiteUrl)
   );
 }

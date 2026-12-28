@@ -1,0 +1,178 @@
+---
+title: 'Why We Set fragmentMasking to false to Enable Data Masking'
+publishedAt: '2026-12-16T14:00:00Z'
+summary: "Both Apollo Client and GraphQL Code Generator give you a useFragment function. Only one of them can update a breadcrumb when I rename a Story in Apollo's cache."
+tags: ['graphql', 'apollo-client', 'typescript', 'react']
+series: 'Fragment Masking'
+---
+
+If you were to review my PR to enable [fragment masking](/blog/why-i-want-my-graphql-client-to-hide-data-i-just-fetched) at [Shortcut](https://shortcut.com), you'd find the following in our GraphQL Code Generator configuration.
+
+```ts
+presetConfig: {
+  fragmentMasking: false,
+},
+```
+
+That's the same line I [added back in February 2023](/blog/adopting-fragment-masking-one-component-at-a-time) to disable fragment masking. I didn't touch it. What I added is a few lines above it.
+
+```ts
+config: {
+  inlineFragmentTypes: 'mask',
+  customDirectives: { apolloUnmask: true },
+},
+```
+
+The last PR in the stack enables data masking when we instantiate Apollo Client.
+
+```ts
+const client = new ApolloClient({
+  cache: new InMemoryCache(),
+  uri: '/graphql',
+  dataMasking: true,
+});
+```
+
+> [!NOTE]
+> We're using Apollo Client 3.13.8 and `@graphql-codegen/client-preset` 4.8.3. If you're on a different major version, double-check the imports and the [TypeScript setup](https://www.apollographql.com/docs/react/data/fragments#data-masking).
+
+## Which `useFragment` did I import?
+
+If you're using [GraphQL Code Generator's client preset](https://the-guild.dev/graphql/codegen/plugins/presets/preset-client#fragment-masking) with the defaults, you'll get a `useFragment` function generated alongside your queries, mutations and fragments.
+
+```ts
+import { useFragment } from './gql/fragment-masking';
+
+const story = useFragment(BreadcrumbStoryFragmentDoc, parentStory);
+```
+
+Despite its name, this one isn't a React hook. You can call it conditionally, in a loop, or even better, outside of React altogether. You can also [rename it to `getFragmentData`](https://the-guild.dev/graphql/codegen/plugins/presets/preset-client#the-usefragment-helper) and spare yourself a discussion with the Rules of Hooks ESLint plugin.
+
+If you look at the implementation, once you get past the TypeScript overloads, it returns the object you passed in. I quite like that. You get to express which fragment a component needs and TypeScript will complain if you forgot to spread it in your query. At runtime, all the fields are still there.
+
+Now, look at the import on this one.
+
+```ts
+import { useFragment } from '@apollo/client';
+
+const { data: story, complete } = useFragment({
+  fragment: BreadcrumbStoryFragmentDoc,
+  from: parentStory,
+});
+```
+
+This one very much _is_ a React hook. It reads the fragment from Apollo's cache and subscribes to changes to that data.
+
+If Apollo already removed `name` from the object it gave me, returning that same object with a different TypeScript type isn't going to bring it back. That's why we're disabling Codegen's helper.
+
+## Where did the name go?
+
+Let's take a simplified version of the subtask breadcrumb from the previous post. When I open a subtask, I want to see the name of its parent Story so I can navigate back to it.
+
+```graphql
+fragment BreadcrumbStory on Story {
+  name
+}
+
+query GetSubtask {
+  subtask {
+    id
+    name
+    parentStory {
+      id
+      ...BreadcrumbStory
+    }
+  }
+}
+```
+
+I can see the parent's name in the network tab. I can also open Apollo Client Devtools and see it in the cache. If I `console.log(data.subtask.parentStory)` in the component calling `useQuery`, though, this is all I get.
+
+```js
+{ __typename: 'Story', id: '1' }
+```
+
+Which, conveniently enough, is all Apollo needs to look up `Story:1` in its normalized cache.
+
+```tsx
+import { useFragment } from '@apollo/client';
+import { BreadcrumbStoryFragmentDoc } from './gql/graphql';
+
+type Props = {
+  parentStory: { __typename: 'Story'; id: string };
+};
+
+function Breadcrumb({ parentStory }: Props) {
+  const { data, complete } = useFragment({
+    fragment: BreadcrumbStoryFragmentDoc,
+    from: parentStory,
+  });
+
+  if (!complete) return null;
+
+  return <a href={`/stories/${parentStory.id}`}>{data.name}</a>;
+}
+```
+
+As a side note, I [wrote a GraphQL document transform](https://github.com/charpeni/graphql-add-id-document-transform) a while ago to have Codegen add `id` for me whenever it's available. If you're using custom `keyFields`, make sure you're querying for those as well.
+
+One thing to keep in mind with `complete` is that `useFragment` **won't make a network request**. If I forget to spread the fragment in my query, `complete` could stay `false` and my breadcrumb would never show up. Or worse, it might work on my machine because I visited the parent Story first!
+
+## What happens if I rename the parent Story?
+
+I tried it with the query above and a mocked GraphQL response. I let the query resolve, reset the render counters and changed the name in the cache.
+
+```ts
+client.cache.modify({
+  id: client.cache.identify({ __typename: 'Story', id: '1' }),
+  fields: {
+    name: () => 'Search everywhere',
+  },
+});
+```
+
+Here's a replay. Try renaming the parent Story first, then the subtask.
+
+<FragmentRenders />
+
+I really like that I can update the name of the parent Story without rerendering the component that queried for it in the first place.
+
+You might have noticed that when I renamed the subtask, the breadcrumb rerendered too, even though the parent's name hadn't changed. The component rendering the subtask rerendered and, well, so did its children. I didn't wrap `<Breadcrumb />` in `React.memo`.
+
+## Putting it all together
+
+Here's the relevant part of our [Codegen configuration for Apollo Client 3](https://www.apollographql.com/docs/react/v3/data/fragments#with-the-client-preset).
+
+```ts:codegen.ts
+const config = {
+  schema: './schema.graphql',
+  documents: ['src/**/*.tsx'],
+  generates: {
+    './src/gql/': {
+      preset: 'client',
+      presetConfig: {
+        fragmentMasking: false,
+      },
+      config: {
+        nonOptionalTypename: true,
+        inlineFragmentTypes: 'mask',
+        customDirectives: { apolloUnmask: true },
+      },
+    },
+  },
+};
+
+export default config;
+```
+
+`inlineFragmentTypes: 'mask'` gives us the fragment references in our generated types. `apolloUnmask: true` tells Codegen to expose the fields from spreads we've explicitly marked with `@unmask`. That way, TypeScript agrees with what Apollo gives us at runtime.
+
+## Do I have to use `useFragment` everywhere?
+
+I wouldn't. If I need the parent's name to sort a list of subtasks, I'll query for `name` directly in the list, even if the breadcrumb is already querying for it.
+
+We also have reports with data points that don't have an ID. The chart needs those values right away and there's no individual record to subscribe to. We kept `@unmask` on those spreads. I'd do the same for a `no-cache` query since it won't write that response to the cache.
+
+And if all I wanted was to prevent myself from [accidentally using the avatar's URL](/blog/why-i-want-my-graphql-client-to-hide-data-i-just-fetched) in the wrong component, I'd be perfectly happy with Codegen's default fragment masking and `getFragmentData`.
+
+I wanted to be able to rename that Story and see the breadcrumb update independently. That's why I went with the other `useFragment`.

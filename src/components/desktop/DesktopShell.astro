@@ -1,17 +1,21 @@
 ---
 import TermLog from '@/components/desktop/TermLog.astro';
 import Window from '@/components/desktop/Window.astro';
+import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
+import ContactContent from '@/components/reader/ContactContent.astro';
 import LegalContent from '@/components/reader/LegalContent.astro';
+import { ghMonths, githubProfile } from '@/utils/githubProfile';
 import { shortHash } from '@/utils/graph';
 import { getResponsiveImage } from '@/utils/postMeta';
 import {
   branchOf,
   formatLongDate,
   isBranch,
+  termFitWidth,
   windowTitle,
 } from '@/utils/retro';
 
-import type { TermPost } from '@/utils/retro';
+import type { LegalWindowVariant, TermPost } from '@/utils/retro';
 
 /**
  * The server-rendered terminal desktop — DEFAULT presentation of every page.
@@ -27,6 +31,8 @@ type Focused =
   | 'show'
   | 'legal:disclaimer'
   | 'legal:privacy-policy'
+  | 'legal:contact'
+  | 'github'
   | 'not-found';
 
 type Props = {
@@ -58,8 +64,13 @@ const showMetaAfter = post
     (showOtherTags.length > 0 ? `\ntopic:  ${showOtherTags.join(', ')}` : '')
   : '';
 const legalVariant = focused.startsWith('legal:')
-  ? (focused.slice(6) as 'disclaimer' | 'privacy-policy')
+  ? (focused.slice(6) as LegalWindowVariant)
   : undefined;
+const legalTitles: Record<LegalWindowVariant, string> = {
+  'disclaimer': 'DISCLAIMER',
+  'privacy-policy': 'PRIVACY POLICY',
+  'contact': 'CONTACT',
+};
 
 // The profile icons render at 36/58 CSS px, so they reuse the same WebP
 // variant the reader-mode avatar already requests rather than the 664px
@@ -67,10 +78,20 @@ const legalVariant = focused.startsWith('legal:')
 // pick from, and it downloads it on every page.
 const AVATAR = '/static/images/nicolas_charpentier.jpeg';
 const avatarSrcset = getResponsiveImage(AVATAR)?.srcset;
+
+// Pre-hydration width for the term window (retro.css `--ssr` rules): the
+// manager's termGeom caps the window at its fit-to-content width, which
+// depends on the post titles, so the CSS placeholder can't derive it alone.
+const termFitW = termFitWidth(posts);
 ---
 
 <div class="retro-terminal-shell" data-desktop-shell>
   <div class="retro-terminal-desktop">
+    {/* Mountains drawn from the contribution history by desktopWallpaper.ts. */}
+    <canvas
+      class="retro-terminal-wallpaper retro-only"
+      aria-hidden="true"
+      data-months={JSON.stringify(ghMonths(githubProfile))}></canvas>
     <div class="retro-terminal-crt retro-only" aria-hidden="true"></div>
 
     <button
@@ -124,14 +145,17 @@ const avatarSrcset = getResponsiveImage(AVATAR)?.srcset;
       class="retro-terminal-profile retro-only"
       aria-label="About Nicolas Charpentier"
     >
-      <div class="retro-terminal-profile-name">
+      {/* A real heading (not a div) so the default-visible terminal variant
+          has a heading hierarchy for crawlers; the class already pins
+          font-size/weight and retro.css zeroes the UA margin. */}
+      <h2 class="retro-terminal-profile-name">
         Nicolas Charpentier{' '}
         <a
           class="retro-terminal-profile-email"
           href="mailto:blog@nicolascharpentier.com"
           >&lt;blog@nicolascharpentier.com&gt;</a
         >
-      </div>
+      </h2>
       <div class="retro-terminal-profile-role">
         Staff Software Engineer — frontend infrastructure &amp; developer
         tooling
@@ -167,12 +191,17 @@ const avatarSrcset = getResponsiveImage(AVATAR)?.srcset;
           rel="noopener noreferrer">bsky.app/charpeni.bsky.social</a
         > · <a href="/blog/rss.xml" target="_blank" rel="noopener noreferrer"
           >rss</a
-        > · <a href="https://prs.charpeni.com" data-open-prs>latest PRs</a>
+        > · <a href="https://prs.charpeni.com" data-open-prs>latest PRs</a> · <a
+          href="/contributions"
+          data-open-github>contributions</a
+        >
       </div>
     </aside>
 
     <footer class="retro-terminal-footer retro-only">
       <div class="retro-terminal-footer-links">
+        <a href="/contact" data-open-legal="contact">Contact</a>
+        <span aria-hidden="true">|</span>
         <a href="/disclaimer" data-open-legal="disclaimer">Disclaimer</a>
         <span aria-hidden="true">|</span>
         <a href="/privacy-policy" data-open-legal="privacy-policy"
@@ -192,6 +221,7 @@ const avatarSrcset = getResponsiveImage(AVATAR)?.srcset;
         title={windowTitle('term', posts)}
         active={focused === 'term'}
         role="region"
+        style={`--retro-term-fit-w: ${termFitW}px`}
       >
         <TermLog posts={posts} cursor={cursor} />
         <div class="retro-terminal-status" slot="status">
@@ -238,7 +268,11 @@ const avatarSrcset = getResponsiveImage(AVATAR)?.srcset;
             <slot name="article" />
             <slot name="comments" />
           </div>
-          <div class="retro-terminal-status" slot="status">
+          {/* `retro-only`: unlike the other windows, the show window's
+              content flows as the page in reader mode, so its status bar
+              would otherwise print as raw text under the comments. Matches
+              the client-built status in desktopManager's openShow(). */}
+          <div class="retro-terminal-status retro-only" slot="status">
             <span>
               branch{' '}
               <b>{showBranch ? `refs/heads/${showBranch}` : 'main'}</b>
@@ -264,15 +298,37 @@ const avatarSrcset = getResponsiveImage(AVATAR)?.srcset;
         >
           <div class="retro-terminal-legal-window">
             <div class="retro-terminal-legal-title retro-only">
-              {legalVariant === 'disclaimer' ? 'DISCLAIMER' : 'PRIVACY POLICY'}
+              {legalTitles[legalVariant]}
             </div>
             <div class="retro-terminal-legal-content">
-              <LegalContent variant={legalVariant} />
+              {
+                legalVariant === 'contact' ? (
+                  <ContactContent />
+                ) : (
+                  <LegalContent variant={legalVariant} />
+                )
+              }
             </div>
           </div>
           <div class="retro-terminal-status" slot="status">
             <span>
               <b>{legalVariant}</b>
+            </span>
+            <span class="retro-terminal-status-hint">
+              esc close · drag ◢ to resize
+            </span>
+          </div>
+        </Window>
+      )
+    }
+
+    {
+      focused === 'github' && (
+        <Window id="github" title={windowTitle('github', posts)} active>
+          <GithubTimeline />
+          <div class="retro-terminal-status" slot="status">
+            <span>
+              <b>contributions</b> · by year
             </span>
             <span class="retro-terminal-status-hint">
               esc close · drag ◢ to resize
@@ -337,35 +393,8 @@ const avatarSrcset = getResponsiveImage(AVATAR)?.srcset;
   />
 
   <script>
+    import '@/scripts/desktopWallpaper';
     import '@/scripts/desktopManager';
   </script>
 </div>
 
-<style>
-  /* Pre-hydration geometry: viewport-relative approximations of the exact
-     utils/retro.ts formulas the island applies as px on hydration. */
-  :global(html:not([data-reader])) .retro-terminal-window--ssr {
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    width: min(80vw, calc(100vw - 40px));
-    height: min(80vh, 620px);
-  }
-  :global(html:not([data-reader]))
-    .retro-terminal-window--ssr[data-retro-window-id^='show:'] {
-    width: min(914px, calc(100vw - 48px));
-    height: min(80vh, calc(100vh - 40px));
-  }
-  :global(html:not([data-reader]))
-    .retro-terminal-window--ssr[data-retro-window-id^='legal:'] {
-    width: min(740px, calc(100vw - 48px));
-    height: min(620px, 78vh);
-  }
-  :global(html:not([data-reader]))
-    .retro-terminal-window--ssr[data-retro-window-id='not-found'] {
-    width: min(620px, calc(100vw - 40px));
-    height: min(330px, calc(100vh - 48px));
-  }
-  /* Spawn-animation delay parity: retro.css keys the term delay off a
-     data attribute selector, which still matches here. */
-</style>
