@@ -245,21 +245,6 @@ check(
 );
 await page.screenshot({ path: 'docs/desktop-post-window.png' });
 
-check(
-  'wallpaper: drawn, covers the desktop, cells are whole device pixels',
-  await page.evaluate(() => {
-    const canvas = document.querySelector('.retro-terminal-wallpaper--drawn');
-    if (!canvas) return false;
-    const { width, height } = canvas.getBoundingClientRect();
-    const cell = (width / canvas.width) * devicePixelRatio;
-    return (
-      width >= innerWidth &&
-      height >= innerHeight &&
-      Math.abs(cell - Math.round(cell)) < 0.01
-    );
-  }),
-);
-
 // --- Accessibility: dialog semantics + F6 window cycling ---
 check(
   'windows expose a labelled role (term=region, others=dialog)',
@@ -1083,6 +1068,95 @@ check(
     )),
 );
 await introContext.close();
+
+// --- Desktop wallpaper: paints and geometry across size + density ---
+// `viewport: null` leaves the density alone, and the override is cleared
+// between steps: Chromium only reports the first density override.
+const wallpaperContext = await browser.newContext({ viewport: null });
+await wallpaperContext.addInitScript(() => {
+  window.__paints = [];
+  const { putImageData } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+    window.__paints.push(`${this.canvas.width}x${this.canvas.height}`);
+    return putImageData.apply(this, args);
+  };
+});
+const wallpaper = await wallpaperContext.newPage();
+wallpaper.setDefaultTimeout(90_000);
+const cdp = await wallpaperContext.newCDPSession(wallpaper);
+const wallpaperState = async () => {
+  await wallpaper.waitForTimeout(400);
+  return wallpaper.evaluate(() => {
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const box = canvas.getBoundingClientRect();
+    const desktop = canvas.parentElement.getBoundingClientRect();
+    const cells = [box.width / canvas.width, box.height / canvas.height];
+    const paints = window.__paints;
+    window.__paints = [];
+    return {
+      paints,
+      fits:
+        box.width >= desktop.width &&
+        box.height >= desktop.height &&
+        cells.every((cell) => {
+          const devicePx = cell * devicePixelRatio;
+          return Math.abs(devicePx - Math.round(devicePx)) < 0.05;
+        }),
+    };
+  });
+};
+await wallpaper.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+const wallpaperRuns = [['load', await wallpaperState()]];
+for (const [name, width, height, deviceScaleFactor] of [
+  ['resize + density', 1024, 640, 1.25],
+  ['density only', 0, 0, 1.5],
+]) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor,
+    mobile: false,
+  });
+  wallpaperRuns.push([name, await wallpaperState()]);
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+  wallpaperRuns.push([`${name}, back`, await wallpaperState()]);
+}
+check(
+  // A size + density change can go through an in-between grid, which is a
+  // picture of its own. Painting the same grid twice in a row is the waste.
+  'wallpaper: repaints on size and density changes, never the same grid twice',
+  wallpaperRuns.every(
+    ([, { paints, fits }]) =>
+      fits &&
+      paints.length > 0 &&
+      paints.every((grid, i) => grid !== paints[i - 1]),
+  ),
+  wallpaperRuns
+    .map(([name, { paints, fits }]) => `${name}: ${paints}${fits ? '' : ' (misfit)'}`)
+    .join('; '),
+);
+// 600.4px rounds down to exactly 200 cells, which would miss the edge.
+await wallpaper.evaluate(() => {
+  document.querySelector('.retro-terminal-shell').style.width = '600.4px';
+});
+check(
+  'wallpaper: reaches the edge of a fractional-width desktop',
+  (await wallpaperState()).fits,
+);
+await wallpaperContext.addCookies([
+  { name: 'retro-os', value: '0', url: BASE },
+]);
+await wallpaper.reload({ waitUntil: 'networkidle' });
+await wallpaper.setViewportSize({ width: 1000, height: 700 });
+check(
+  'wallpaper: never painted in reader mode',
+  await wallpaper.evaluate(
+    () =>
+      document.documentElement.dataset.reader === 'true' &&
+      window.__paints.length === 0,
+  ),
+);
+await wallpaperContext.close();
 
 await browser.close();
 

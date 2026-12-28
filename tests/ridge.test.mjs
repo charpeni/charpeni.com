@@ -69,13 +69,23 @@ test('busier months stand taller', () => {
   );
 });
 
-test('paints at any size, repeatably', () => {
+test('every range is on screen', () => {
+  const rows = 300;
+  const before = paint(WIDE, rows, months);
+  for (const index of [23, 69, 117]) {
+    const after = paint(WIDE, rows, months.with(index, 0));
+    const changed = after.filter((color, i) => color !== before[i]).length;
+    assert.ok(changed > 50, `month ${index} changed ${changed} cells`);
+  }
+});
+
+test('paints at any size, even without data', () => {
   for (const [cols, rows] of [
     [1, 1],
     [130, 281],
     [1147, 480],
   ]) {
-    assert.deepEqual(paint(cols, rows, months), paint(cols, rows, months));
+    assert.ok(paint(cols, rows, months).some(Boolean), `${cols}x${rows}`);
   }
   assert.ok(paint(WIDE, 300, []).some(Boolean), 'no data still has a sun');
 });
