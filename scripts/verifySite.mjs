@@ -608,6 +608,9 @@ const h1s = () =>
     .join(', ');
 {
   const h1Context = await browser.newContext();
+  await h1Context.addInitScript(() => {
+    localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+  });
   const h1Page = await h1Context.newPage();
   const wrong = [];
   const expectH1 = async (state, title) => {
@@ -627,13 +630,39 @@ const h1s = () =>
   const post = 'GraphQL Enums Are Unsafe';
   const postPath = '/blog/graphql-enums-are-unsafe';
 
+  const openPost = () =>
+    h1Page.locator(`[href="${postPath}"]`).first().dispatchEvent('dblclick');
+
   await load('/');
   await expectH1('homepage', archive);
-  await h1Page.locator(`[href="${postPath}"]`).first().dispatchEvent('dblclick');
+  let fail;
+  const held = new Promise((resolve) => {
+    fail = resolve;
+  });
+  await h1Page.route(
+    `**${postPath}/content`,
+    async (route) => {
+      await held;
+      await route.fulfill({ status: 503 });
+    },
+    { times: 1 },
+  );
+  await openPost();
+  const windowTitle = await h1Page.textContent(
+    '.retro-terminal-window--active .retro-terminal-title-text',
+  );
+  await expectH1('post loading', windowTitle);
+  fail();
+  await h1Page.waitForSelector('text=error: could not load');
+  await expectH1('post that failed to load', windowTitle);
+  await openPost();
   await expectH1('post opened from the archive', post);
   await h1Page.goBack();
   await expectH1('Back to the homepage', archive);
   await h1Page.keyboard.press('Alt+Enter');
+  await h1Page.waitForSelector(
+    '[data-retro-window-id="term"].retro-terminal-window--maximized',
+  );
   await expectH1('archive maximized', archive);
   await load(postPath);
   await expectH1('post', post);

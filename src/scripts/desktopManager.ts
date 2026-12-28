@@ -979,9 +979,14 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         return;
       }
     }
-    const win = buildFrame(id, windowTitle(id, posts));
+    const title = windowTitle(id, posts);
+    const win = buildFrame(id, title);
     win.hash = hash;
-    setBody(win.el, SKELETON);
+    // The window's heading until its content, which has its own, is there.
+    const heading = document.createElement('h1');
+    heading.className = 'sr-only';
+    heading.textContent = title;
+    setBody(win.el, heading, SKELETON);
     focus(win, { silentUrl: true });
     syncUrl('push');
     if (hash) history.replaceState({}, '', hash);
@@ -1032,8 +1037,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       win.el.dataset.error = '1';
       setBody(
         win.el,
+        heading,
         '<div class="retro-terminal-show-scroll"><div class="retro-terminal-show-meta">error: could not load — reopen to retry</div></div>',
       );
+      syncHeadings();
       restoreWindowFocus(win);
     }
   }
