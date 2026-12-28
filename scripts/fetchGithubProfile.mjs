@@ -93,20 +93,34 @@ async function graphql(query) {
   return (await response.json()).data;
 }
 
+/** One year at a time: a search returns 1000 results at most. */
 async function fetchAllPrs() {
+  const { created_at: joinedAt } = await rest(`/users/${LOGIN}`);
   const prs = [];
-  for (let page = 1; page <= 10; page++) {
-    const data = await rest(
-      `/search/issues?q=author:${LOGIN}+type:pr+is:public&per_page=100&page=${page}`,
-    );
-    for (const item of data.items) {
-      prs.push({
-        repo: item.repository_url.split('/repos/')[1],
-        year: Number(item.created_at.slice(0, 4)),
-        month: Number(item.created_at.slice(5, 7)),
-      });
+  for (
+    let year = Number(joinedAt.slice(0, 4));
+    year <= new Date().getUTCFullYear();
+    year++
+  ) {
+    const found = new Map();
+    let total;
+    let page = 1;
+    do {
+      const data = await rest(
+        `/search/issues?q=author:${LOGIN}+type:pr+is:public+created:${year}-01-01..${year}-12-31&sort=created&order=asc&per_page=100&page=${page}`,
+      );
+      total = data.total_count;
+      for (const item of data.items) {
+        found.set(item.id, {
+          repo: item.repository_url.split('/repos/')[1],
+          year,
+        });
+      }
+    } while (page++ * 100 < Math.min(total, 1000));
+    if (found.size !== total) {
+      throw new Error(`Got ${found.size} of the ${total} PRs of ${year}`);
     }
-    if (page * 100 >= Math.min(data.total_count, 1000)) break;
+    prs.push(...found.values());
   }
   return prs;
 }
