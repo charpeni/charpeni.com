@@ -23,6 +23,35 @@ html:not([data-reader]) .reader-only {
 html[data-reader] .retro-only {
   display: none !important;
 }
+
+/* ---------------------------------------------------------------------------
+ * Reader mode contrast: text has a contrast of 4.5:1 or more with what is
+ * behind it (WCAG AA). These parts have colors made for something else.
+ * ------------------------------------------------------------------------- */
+html[data-reader]:not(.dark) .callout-title {
+  color: oklch(from var(--rc-color-light) min(l, 0.5) c h);
+}
+/* The headings of /contact and the legal pages carry .prose themselves. */
+html[data-reader].dark h2.prose {
+  color: var(--color-gray-100);
+}
+html[data-reader] .img-center figcaption {
+  opacity: 1;
+}
+html[data-reader] .lv-arrow {
+  color: var(--lv-muted);
+}
+html[data-reader]:not(.dark) .fm-initials {
+  color: var(--color-blue-700);
+}
+html[data-reader] pre.twoslash {
+  --twoslash-error-color: var(--color-red-400);
+
+  /* Code blocks print on a light background (shiki.css). */
+  @media print {
+    --twoslash-error-color: var(--color-red-700);
+  }
+}
 /* Document windows (legal/contact/404) duplicate their page's reader-only
  * main, so hide the whole window in reader mode. Show windows stay: the
  * post article flowing out of its un-skinned window IS the reader page. */
@@ -548,8 +577,8 @@ html[data-reader].dark .mermaid-diagram {
   --lv-faint: #9ca3af;
   --lv-guide: #9ca3af;
   --lv-alert: #2563eb;
-  --lv-danger: #dc2626;
-  --lv-code: #db2777;
+  --lv-danger: #b91c1c;
+  --lv-code: #be185d;
   --lv-redact: #d1d5db;
   --lv-tab-border: transparent;
   --lv-tab-on-bg: #ffffff;
