@@ -382,6 +382,156 @@ check(
 );
 await page2.close();
 
+// A link to a heading of another post opens that post at the heading, in a
+// window next to the current one.
+{
+  const from = '/blog/stop-using-yarn-classic';
+  const post =
+    '/blog/protecting-against-compromised-packages-with-minimum-release-age';
+  const tab = await context.newPage();
+  const openSource = async () => {
+    await tab.goto(`${BASE}${from}`, { waitUntil: 'networkidle' });
+    await tab.waitForFunction(() => window.__osReady === true);
+  };
+  const clickLink = (id) =>
+    tab.click(`.retro-terminal-window--active a[href="${post}#${id}"]`);
+  /** Hold a post's content back until the returned function is called. */
+  const holdContent = async (path = post) => {
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await tab.route(
+      `**${path}/content`,
+      async (route) => {
+        await held;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    return release;
+  };
+  const contentLoaded = (id) =>
+    tab
+      .locator(`[data-window-content] #${id}`)
+      .waitFor({ state: 'attached', timeout: 10_000 })
+      .catch(() => {});
+  const isAtHeading = async (id, content = '[data-window-content]') => {
+    // The reveal is synchronous once the content is in; leave room for a frame.
+    await tab.waitForTimeout(300);
+    return tab.evaluate((heading) => {
+      const win = document.querySelector('.retro-terminal-window--active');
+      const target = win.querySelector(heading);
+      const scroller = win.querySelector('.retro-terminal-show-scroll');
+      return (
+        target !== null &&
+        scroller.scrollTop > 0 &&
+        Math.abs(
+          target.getBoundingClientRect().top -
+            scroller.getBoundingClientRect().top,
+        ) < 40
+      );
+    }, `${content} #${id}`);
+  };
+  const currentUrl = () =>
+    tab.evaluate(() => location.pathname + location.hash);
+  const sourceWindow = tab.locator(
+    `[data-retro-window-id="show:${from.slice('/blog/'.length)}"]`,
+  );
+
+  await openSource();
+  await clickLink('yarn-berry');
+  await contentLoaded('yarn-berry');
+  check(
+    'a post link with a #heading opens the post scrolled to that heading',
+    (await isAtHeading('yarn-berry')) &&
+      (await currentUrl()) === `${post}#yarn-berry` &&
+      (await sourceWindow.count()) === 1,
+  );
+
+  await openSource();
+  let release = await holdContent();
+  await clickLink('yarn-berry');
+  await tab.keyboard.press('Escape');
+  await clickLink('pnpm');
+  release();
+  await contentLoaded('pnpm');
+  check(
+    'a post closed while loading opens again, at the heading asked for last',
+    (await isAtHeading('pnpm')) && (await currentUrl()) === `${post}#pnpm`,
+  );
+
+  // Behind another window on the desktop, it scrolls without waiting for focus.
+  await openSource();
+  release = await holdContent();
+  await clickLink('yarn-berry');
+  await tab.goBack();
+  release();
+  await contentLoaded('yarn-berry');
+  const scrollBehind = await tab
+    .locator(
+      `[data-retro-window-id="show:${post.slice('/blog/'.length)}"] .retro-terminal-show-scroll`,
+    )
+    .evaluate((el) => el.scrollTop, null, { timeout: 5_000 })
+    .catch(() => 0);
+  await tab.keyboard.press('Escape');
+  check(
+    'a post that loads behind another window is already at its #heading',
+    scrollBehind > 0 && (await isAtHeading('yarn-berry')),
+  );
+
+  // On phones only the focused window is displayed, so a post that finishes
+  // loading behind another one can't be scrolled until it comes to the front.
+  await tab.setViewportSize({ width: 390, height: 844 });
+  for (const [how, bringToFront] of [
+    ['Forward', () => tab.goForward()],
+    ['closing the other post', () => tab.keyboard.press('Escape')],
+  ]) {
+    await openSource();
+    release = await holdContent();
+    await clickLink('yarn-berry');
+    await tab.goBack();
+    release();
+    await contentLoaded('yarn-berry');
+    await bringToFront();
+    check(
+      `a post that loaded in the background is at its #heading after ${how}`,
+      (await isAtHeading('yarn-berry')) &&
+        (await currentUrl()) === `${post}#yarn-berry`,
+    );
+  }
+
+  // Posts with Sandpack editors replace the page instead, and have to land on
+  // the heading as well, here after another post was in front for a while. No
+  // post links to a heading of one yet, so point an existing link at it.
+  const sandpackPost = '/blog/dont-blindly-use-usetransition-everywhere';
+  await openSource();
+  release = await holdContent(sandpackPost);
+  await tab.evaluate(
+    ([href, to]) =>
+      document.querySelector(`.prose a[href="${href}"]`).setAttribute('href', to),
+    [`${post}#yarn-berry`, `${sandpackPost}#better-solutions`],
+  );
+  await tab.click(`.prose a[href^="${sandpackPost}"]`);
+  await tab.goBack();
+  await tab.keyboard.press('Escape');
+  const pageLoad = tab.waitForEvent('load', { timeout: 10_000 }).then(
+    () => true,
+    () => false,
+  );
+  release();
+  const loadedAsPage = await pageLoad;
+  await tab.waitForFunction(() => window.__osReady === true);
+  check(
+    'a Sandpack post that loads as a full page is at its #heading too',
+    loadedAsPage &&
+      (await isAtHeading(
+        'better-solutions',
+        '.retro-terminal-prose:not([data-window-content] *)',
+      )) &&
+      (await currentUrl()) === `${sandpackPost}#better-solutions`,
+  );
+  await tab.close();
+}
+
 // --- Sandpack: mounts on deep-link AND in a terminal-opened window ---
 const sp = await context.newPage();
 sp.setDefaultTimeout(90_000);

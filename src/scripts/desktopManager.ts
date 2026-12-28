@@ -37,6 +37,7 @@ import {
   WINDOW_EDGE_MARGIN,
   windowTitle,
 } from '@/utils/retro';
+import { idFromHash, parsePostLink } from '@/utils/postLinks';
 
 import type {
   LegalWindowVariant,
@@ -71,6 +72,8 @@ type Win = {
   geometryMotion: GeometryMotion | null;
   /** Element focused when this window opened, to restore focus on close. */
   opener: HTMLElement | null;
+  /** `#heading` to scroll to once the content is in ('' for none). */
+  hash: string;
 };
 
 // --- Window frame chrome (client twin of Window.astro — keep in sync). The
@@ -300,7 +303,6 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     maximized: storedState.maximized === true,
   };
   let zCounter = 0;
-  const opening = new Set<string>();
 
   const posts = readPostsIndex();
   const rowEls = [
@@ -706,6 +708,50 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     (launcher ?? readerBtn)?.focus({ preventScroll: true });
   }
 
+  /**
+   * Take a window to the heading its link named: scroll to it and continue
+   * from there on the keyboard. Unlike the browser's own jump, it only looks
+   * inside the window (two open posts can share a heading id) and only moves
+   * the window's scroller (scrollIntoView() also scrolls the desktop when the
+   * window hangs off its edge). The hash stays pending until the heading can
+   * be scrolled to: openPartialWindow calls this again once the content is in,
+   * and enterWindow() once a window that loaded in the background is visible
+   * (the phone layout hides every window but the focused one).
+   *
+   * A window that is visible behind another one scrolls right away. Waiting
+   * for focus would scroll it under the pointer on the click that focuses it.
+   */
+  function revealHash(win: Win) {
+    const id = idFromHash(win.hash);
+    const heading = id
+      ? win.el.querySelector<HTMLElement>(`#${CSS.escape(id)}`)
+      : null;
+    const scroller = scrollerOf(win);
+    if (!heading || !scroller) return;
+    const { hash } = win;
+    win.hash = '';
+    // Layout offsets, not getBoundingClientRect(): the window may still be
+    // scaling in (spawn animation), which would skew a measured distance.
+    let top = -scroller.offsetTop;
+    let el: Element | null = heading;
+    while (el instanceof HTMLElement && el !== scroller.offsetParent) {
+      top += el.offsetTop;
+      el = el.offsetParent;
+    }
+    scroller.scrollTop = top;
+    if (state.focusedId !== win.id) return;
+    if (location.hash !== hash) history.replaceState({}, '', hash);
+    if (!heading.hasAttribute('tabindex')) heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+
+  /** Move into a window that has just come to the front. Call it after
+   * syncUrl(), which would drop the hash of a heading revealed here. */
+  function enterWindow(win: Win) {
+    focusWindow(win);
+    revealHash(win);
+  }
+
   /** Focus a window, restoring it if minimized. */
   function focus(win: Win, options?: { silentUrl?: boolean }) {
     const changed = state.focusedId !== win.id || win.minimized;
@@ -714,8 +760,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     win.z = nextZ();
     render();
     persistMaximized(win.restoreGeom !== null);
-    focusWindow(win);
     if (changed && !options?.silentUrl) syncUrl('replace');
+    enterWindow(win);
   }
 
   function minimize(win: Win) {
@@ -724,12 +770,12 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (wasFocused) state.focusedId = topWindow()?.id ?? null;
     render();
     persistMaximized(topWindow()?.restoreGeom !== null);
+    syncUrl('replace');
     if (wasFocused) {
       const top = state.focusedId ? winById(state.focusedId) : null;
-      if (top) focusWindow(top);
+      if (top) enterWindow(top);
       else focusFallback();
     }
-    syncUrl('replace');
   }
 
   function close(win: Win) {
@@ -749,6 +795,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
     render();
     persistMaximized(top?.restoreGeom !== null);
+    syncUrl('replace');
     // Restore focus to whatever opened this window (e.g. the term-log row),
     // falling back to the new top window — important for keyboard users.
     let restoredOpenerFocus = false;
@@ -761,11 +808,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       restoredOpenerFocus = document.activeElement === win.opener;
     }
     if (!restoredOpenerFocus && top) {
-      focusWindow(top);
+      enterWindow(top);
     } else if (!restoredOpenerFocus) {
       focusFallback();
     }
-    syncUrl('replace');
   }
 
   /** Cycle focus across VISIBLE windows in stable creation order (F6);
@@ -800,6 +846,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       restoreGeom: maximized ? initialGeom : null,
       geometryMotion: null,
       opener: null,
+      hash: '',
     };
     state.windows.push(win);
     return win;
@@ -834,6 +881,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null,
+      hash: '',
     };
     state.windows.push(win);
     return win;
@@ -843,6 +891,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     id: string,
     partialPath: string,
     statusHtml: string,
+    hash = '',
   ) {
     const existing = winById(id);
     if (existing) {
@@ -853,23 +902,28 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         existing.el.remove();
         if (state.focusedId === id) state.focusedId = null;
       } else {
+        existing.hash = hash;
         focus(existing);
+        if (hash) history.replaceState({}, '', hash);
         return;
       }
     }
-    if (opening.has(id)) return;
-    opening.add(id);
+    const win = buildFrame(id, windowTitle(id, posts));
+    win.hash = hash;
+    setBody(win.el, SKELETON);
+    focus(win, { silentUrl: true });
+    syncUrl('push');
+    if (hash) history.replaceState({}, '', hash);
+    // Closed while loading, and maybe reopened as another window since.
+    const isStale = () => winById(id) !== win;
     try {
-      const win = buildFrame(id, windowTitle(id, posts));
-      setBody(win.el, SKELETON);
-      focus(win, { silentUrl: true });
-      syncUrl('push');
       const response = await fetch(partialPath);
       if (!response.ok) throw new Error(String(response.status));
       const doc = new DOMParser().parseFromString(
         await response.text(),
         'text/html',
       );
+      if (isStale()) return;
       // Posts with interactive React islands (Sandpack) can't hydrate inside
       // adopted DOM — open them as a full navigation to the server-rendered
       // page, where the terminal re-renders with this window focused and the
@@ -878,8 +932,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       const navUrl = urlOf(id);
       if (navUrl && doc.querySelector('astro-island')) {
         if (state.focusedId === id) {
-          location.assign(navUrl);
-        } else if (winById(id)) {
+          // Not location.assign(): with a hash it would stay on this document.
+          history.replaceState({}, '', navUrl + win.hash);
+          location.reload();
+        } else {
           close(win);
         }
         return;
@@ -893,28 +949,26 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       document.dispatchEvent(
         new CustomEvent('os:window-opened', { detail: { root: win.el } }),
       );
+      revealHash(win);
     } catch {
-      const win = winById(id);
-      if (win) {
-        win.el.dataset.error = '1';
-        setBody(
-          win.el,
-          '<div class="retro-terminal-show-scroll"><div class="retro-terminal-show-meta">error: could not load — reopen to retry</div></div>',
-        );
-        restoreWindowFocus(win);
-      }
-    } finally {
-      opening.delete(id);
+      if (isStale()) return;
+      win.el.dataset.error = '1';
+      setBody(
+        win.el,
+        '<div class="retro-terminal-show-scroll"><div class="retro-terminal-show-meta">error: could not load — reopen to retry</div></div>',
+      );
+      restoreWindowFocus(win);
     }
   }
 
-  function openShow(slug: string) {
+  function openShow(slug: string, hash = '') {
     const post = posts.find((p) => p.slug === slug);
     const branch = post ? branchOf(post) : undefined;
     void openPartialWindow(
       `show:${slug}`,
       `/blog/${slug}/content`,
       `<div class="retro-terminal-status retro-only"><span>branch <b>${branch ? `refs/heads/${branch}` : 'main'}</b></span><span class="retro-terminal-status-hint" data-show-status-hint aria-live="polite">c copy markdown · esc close</span></div>`,
+      hash,
     );
   }
 
@@ -1101,6 +1155,16 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   render();
 
+  // The browser has already jumped to the heading of a deep link, but not
+  // after a reload, and it left keyboard focus behind.
+  {
+    const win = state.focusedId ? winById(state.focusedId) : null;
+    if (win && location.hash) {
+      win.hash = location.hash;
+      revealHash(win);
+    }
+  }
+
   // On phones with enough vertical room, start with the About panel
   // expanded instead of hiding the bio behind a tap.
   if (isPhone() && vh() >= PROFILE_AUTO_EXPAND_MIN_VH) {
@@ -1272,10 +1336,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         openGithub();
         return;
       }
-      const match = href.match(/^\/blog\/([^/.]+)$/);
-      if (!match) return;
+      const post = parsePostLink(href);
+      if (!post) return;
       event.preventDefault();
-      openShow(match[1]);
+      openShow(post.slug, post.hash);
     },
     true,
   );
@@ -1389,7 +1453,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (showMatch) {
       const win = winById(`show:${showMatch[1]}`);
       if (win) focus(win, { silentUrl: true });
-      else openShow(showMatch[1]);
+      else openShow(showMatch[1], location.hash);
       return;
     }
     if (path === '/disclaimer' || path === '/privacy-policy') {
