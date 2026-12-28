@@ -145,17 +145,14 @@ const termFitW = termFitWidth(posts);
       class="retro-terminal-profile retro-only"
       aria-label="About Nicolas Charpentier"
     >
-      {/* A real heading (not a div) so the default-visible terminal variant
-          has a heading hierarchy for crawlers; the class already pins
-          font-size/weight and retro.css zeroes the UA margin. */}
-      <h2 class="retro-terminal-profile-name">
+      <div class="retro-terminal-profile-name">
         Nicolas Charpentier{' '}
         <a
           class="retro-terminal-profile-email"
           href="mailto:blog@nicolascharpentier.com"
           >&lt;blog@nicolascharpentier.com&gt;</a
         >
-      </h2>
+      </div>
       <div class="retro-terminal-profile-role">
         Staff Software Engineer — frontend infrastructure &amp; developer
         tooling
@@ -223,7 +220,11 @@ const termFitW = termFitWidth(posts);
         role="region"
         style={`--retro-term-fit-w: ${termFitW}px`}
       >
-        <TermLog posts={posts} cursor={cursor} />
+        <TermLog
+          posts={posts}
+          cursor={cursor}
+          titleTag={focused === 'term' ? 'h1' : 'h2'}
+        />
         <div class="retro-terminal-status" slot="status">
           <span class="retro-terminal-status-desktop"
             ><b>{posts.length}</b> commits · branch <b data-status-branch
@@ -297,9 +298,9 @@ const termFitW = termFitWidth(posts);
           active
         >
           <div class="retro-terminal-legal-window">
-            <div class="retro-terminal-legal-title retro-only">
+            <h1 class="retro-terminal-legal-title retro-only">
               {legalTitles[legalVariant]}
-            </div>
+            </h1>
             <div class="retro-terminal-legal-content">
               {
                 legalVariant === 'contact' ? (
@@ -342,7 +343,7 @@ const termFitW = termFitWidth(posts);
       focused === 'not-found' && (
         <Window id="not-found" title={windowTitle('not-found', posts)} active>
           <div class="retro-terminal-legal-window">
-            <div class="retro-terminal-legal-title">404 / PATH NOT FOUND</div>
+            <h1 class="retro-terminal-legal-title">404 / PATH NOT FOUND</h1>
             <div class="retro-terminal-legal-content">
               <p
                 class="retro-terminal-not-found-command"

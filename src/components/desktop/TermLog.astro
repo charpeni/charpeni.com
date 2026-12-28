@@ -23,9 +23,12 @@ import type { TermPost } from '@/utils/retro';
 type Props = {
   posts: TermPost[];
   cursor: number;
+  /** An H1 when the page is the archive. Later, desktopManager keeps the H1 on
+   * the window in front. */
+  titleTag: 'h1' | 'h2';
 };
 
-const { posts, cursor } = Astro.props;
+const { posts, cursor, titleTag: Title } = Astro.props;
 
 const graph = computeGraph(posts, posts);
 const lanes = graph.activeBranches;
@@ -36,6 +39,8 @@ const laneColor = (branch: string) =>
   BRANCH_COLORS[branch] ?? FALLBACK_BRANCH_COLOR;
 ---
 
+{/* Hidden, because small screens don't show the lines below. */}
+<Title class="sr-only">Nicolas Charpentier's blog posts</Title>
 <div class="retro-terminal-agent">
   <div class="retro-terminal-agent-user">
     <span class="retro-terminal-agent-mark">›</span>

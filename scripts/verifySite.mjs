@@ -108,6 +108,10 @@ check(
   (rawHome.match(/data-page="\d+"/g) ?? []).length === 1 &&
     rawHome.includes('data-page-groups'),
 );
+check(
+  'raw homepage HTML: the first heading is an H1',
+  rawHome.match(/<h[1-6]/)?.[0] === '<h1',
+);
 
 // --- Desktop home: term window, adoption, keyboard ---
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
@@ -588,6 +592,64 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
     JSON.stringify({ minimized, opened, closed }),
   );
   await tab.close();
+}
+
+// --- The page's H1 is the title of the window in front ---
+// Runs in the page. Not getByRole(): it ignores aria-level on an h1 or h2.
+const h1s = () =>
+  [...document.querySelectorAll('h1, h2')]
+    .filter(
+      (heading) =>
+        (heading.ariaLevel ?? heading.localName.slice(1)) === '1' &&
+        heading.checkVisibility() &&
+        !heading.closest('[inert]'),
+    )
+    .map((heading) => heading.textContent.trim())
+    .join(', ');
+{
+  const h1Context = await browser.newContext();
+  const h1Page = await h1Context.newPage();
+  const wrong = [];
+  const expectH1 = async (state, title) => {
+    await h1Page
+      .waitForFunction(`(${h1s})() === ${JSON.stringify(title)}`, null, {
+        timeout: 5000,
+      })
+      .catch(async () => {
+        wrong.push(`${state}: ${(await h1Page.evaluate(h1s)) || 'none'}`);
+      });
+  };
+  const load = async (path) => {
+    await h1Page.goto(`${BASE}${path}`);
+    await h1Page.waitForFunction(() => window.__osReady === true);
+  };
+  const archive = "Nicolas Charpentier's blog posts";
+  const post = 'GraphQL Enums Are Unsafe';
+  const postPath = '/blog/graphql-enums-are-unsafe';
+
+  await load('/');
+  await expectH1('homepage', archive);
+  await h1Page.locator(`[href="${postPath}"]`).first().dispatchEvent('dblclick');
+  await expectH1('post opened from the archive', post);
+  await h1Page.goBack();
+  await expectH1('Back to the homepage', archive);
+  await h1Page.keyboard.press('Alt+Enter');
+  await expectH1('archive maximized', archive);
+  await load(postPath);
+  await expectH1('post', post);
+  await h1Page.click('.retro-terminal-window--active .retro-terminal-close');
+  await expectH1('post closed', archive);
+  await load('/contact');
+  await expectH1('contact page', 'CONTACT');
+  await h1Page.setViewportSize({ width: 390, height: 667 });
+  await load('/');
+  await expectH1('homepage on a short phone', archive);
+  check(
+    'the H1 is the title of the window in front',
+    wrong.length === 0,
+    wrong.join(' / '),
+  );
+  await h1Context.close();
 }
 
 // --- Tier 4: soft term-close (minimize + launcher, no reload) ---
