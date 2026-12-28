@@ -1166,6 +1166,10 @@ html:not([data-reader]) {
 .retro-terminal-prose h4 {
   color: #2a2a2a;
 }
+/* Focused by script when a link names it, not a control: no focus ring. */
+.retro-terminal-prose .content-header:focus {
+  outline: none;
+}
 .retro-terminal-prose a {
   color: #b45309;
 }
