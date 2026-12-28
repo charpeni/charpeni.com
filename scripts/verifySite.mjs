@@ -67,30 +67,35 @@ check(
     raw.includes('type="text/markdown"'),
 );
 // Social sites reserve the space from the declared size before they load the
-// image, whatever its format.
+// image, whatever its format. One request at a time: many at once can fail
+// against the live site.
 const slugs = readdirSync(new URL('../posts', import.meta.url)).flatMap(
   (file) => (file.endsWith('.mdx') ? [file.slice(0, -'.mdx'.length)] : []),
 );
-const wrongSizes = await Promise.all(
-  slugs.map(async (slug) => {
-    const post = await page.request.get(`${BASE}/blog/${slug}`);
-    if (!post.ok()) return [`${slug}: ${post.status()}`];
-    const html = await post.text();
-    const meta = (property) =>
-      html.match(`<meta property="og:${property}" content="([^"]*)"`)?.[1];
-    const { pathname } = new URL(meta('image'));
-    const { width, height } = imageSize(
-      readFileSync(new URL(`../public${pathname}`, import.meta.url)),
-    );
-    const declared = `${meta('image:width')}x${meta('image:height')}`;
-    const real = `${width}x${height}`;
-    return declared === real ? [] : [`${pathname}: ${declared}, is ${real}`];
-  }),
-);
+const wrongSizes = [];
+for (const slug of slugs) {
+  const post = await page.request.get(`${BASE}/blog/${slug}`);
+  if (!post.ok()) {
+    wrongSizes.push(`${slug}: ${post.status()}`);
+    continue;
+  }
+  const html = await post.text();
+  const meta = (property) =>
+    html.match(`<meta property="og:${property}" content="([^"]*)"`)?.[1];
+  const { pathname } = new URL(meta('image'));
+  const { width, height } = imageSize(
+    readFileSync(new URL(`../public${pathname}`, import.meta.url)),
+  );
+  const declared = `${meta('image:width')}x${meta('image:height')}`;
+  const real = `${width}x${height}`;
+  if (declared !== real) {
+    wrongSizes.push(`${pathname}: ${declared}, is ${real}`);
+  }
+}
 check(
   'every post declares the real size of its social image',
-  wrongSizes.flat().length === 0,
-  wrongSizes.flat().join(', '),
+  wrongSizes.length === 0,
+  wrongSizes.join(', '),
 );
 const rawHome = await (await page.request.get(`${BASE}/`)).text();
 check(
@@ -1454,21 +1459,19 @@ check(
       ),
     ].map(([, loc, date]) => [decodeURI(new URL(loc).pathname), date]),
   );
-  const posts = await Promise.all(
-    Object.keys(actual)
-      .filter((path) => path.startsWith('/blog/'))
-      .map(async (path) => {
-        const html = await get(path);
-        return {
-          path,
-          date: html.match(/"dateModified":"([^"]+)"/)?.[1],
-          tags: Array.from(
-            html.matchAll(/<meta property="article:tag" content="([^"]+)"/g),
-            ([, tag]) => tag,
-          ),
-        };
-      }),
-  );
+  const posts = [];
+  for (const path of Object.keys(actual)) {
+    if (!path.startsWith('/blog/')) continue;
+    const html = await get(path);
+    posts.push({
+      path,
+      date: html.match(/"dateModified":"([^"]+)"/)?.[1],
+      tags: Array.from(
+        html.matchAll(/<meta property="article:tag" content="([^"]+)"/g),
+        ([, tag]) => tag,
+      ),
+    });
+  }
   const refreshed = (await get('/contributions')).match(
     /refreshed (\d{4}-\d{2}-\d{2})/i,
   )?.[1];
