@@ -255,7 +255,10 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
     localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
   });
   const tablet = await touchContext.newPage();
-  const row = tablet.locator('[data-log-index="3"]');
+  // By slug: posts with interactive examples open with a page load instead.
+  const row = tablet.locator(
+    '[data-log-slug="the-bun-lockfile-gap-when-ci-passes-with-the-old-version"]',
+  );
   const openPosts = async () => {
     await tablet.waitForTimeout(600);
     return tablet.locator('[data-retro-window-id^="show:"]').count();
@@ -281,7 +284,7 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
   check(
     'one tap opens a post on a tablet, and one mouse click still selects it',
     afterClick === 0 &&
-      selected === '3' &&
+      selected === (await row.getAttribute('data-log-index')) &&
       afterTap === 1 &&
       hint.includes('tap a commit'),
     JSON.stringify({ afterClick, selected, afterTap, hint }),
@@ -307,6 +310,7 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
         post.append(link);
       }).observe(document.body, { childList: true, subtree: true });
     });
+    await row.scrollIntoViewIfNeeded();
     const box = await row.locator('.retro-terminal-msg').boundingBox();
     const point = { x: box.x + 20, y: box.y + 5 };
     const secondPress = tablet.waitForTimeout(250);
