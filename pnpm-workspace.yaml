@@ -4,3 +4,11 @@ allowBuilds:
   unrs-resolver: false
   esbuild: true
   workerd: true
+# Security fixes that no update within range brings in. Remove each one when its
+# parent accepts the fixed version.
+overrides:
+  # svgo 4.1.0 is the latest. css-select 7 also brings the fixed domutils.
+  'svgo>css-select': '^7.0.0'
+  'svgo>css-what': '^8.1.0'
+  # @tailwindcss/typography 0.5.20 pins 6.0.10.
+  '@tailwindcss/typography>postcss-selector-parser': '^6.1.6'
