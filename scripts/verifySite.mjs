@@ -1283,32 +1283,58 @@ check(
 );
 await deepReader.close();
 
-// --- Reader mode: all text has a contrast of 4.5:1 or more (WCAG AA) ---
-const lowContrast = [];
+// --- Reader mode: text has a contrast of 4.5:1 or more (WCAG AA) ---
+// axe doesn't judge gradient text, nor the colors of links on hover.
+const contrastIssues = [];
 for (const colorScheme of ['light', 'dark']) {
   const contrastContext = await browser.newContext({ colorScheme });
   await contrastContext.addCookies([
     { name: 'retro-os', value: '0', url: BASE },
   ]);
   const contrastPage = await contrastContext.newPage();
-  for (const path of [
-    '/',
-    '/tags/react',
-    '/contributions',
-    '/contact',
-    // Links and code, alone and in callouts.
-    '/blog/protecting-against-compromised-packages-with-minimum-release-age',
-    '/blog/apollo-client-hidden-gems-interface-based-type-policies',
-    // A table, a type error in a code block.
-    '/blog/adopting-fragment-masking-one-component-at-a-time',
-    // Plain code blocks.
-    '/blog/bun-code-coverage-gap',
-    // Figure captions.
-    '/blog/ai-turned-every-engineer-into-a-tech-lead-most-dont-know-it-yet',
-    // An interactive figure.
-    '/blog/the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
+  // Each page, with the content it is here for.
+  for (const [path, ...contents] of [
+    ['/', 'main h2', 'main time'],
+    ['/tags/react', 'main h2', 'main time'],
+    ['/contributions', 'main h2'],
+    ['/contact', 'h2.prose'],
+    [
+      '/blog/protecting-against-compromised-packages-with-minimum-release-age',
+      '.callout a',
+      '.callout code',
+    ],
+    [
+      '/blog/apollo-client-hidden-gems-interface-based-type-policies',
+      '.callout a',
+      'a code',
+    ],
+    [
+      '/blog/adopting-fragment-masking-one-component-at-a-time',
+      'th',
+      '.twoslash-error-line',
+    ],
+    ['/blog/bun-code-coverage-gap', 'pre:not(.shiki)'],
+    [
+      '/blog/ai-turned-every-engineer-into-a-tech-lead-most-dont-know-it-yet',
+      'figcaption',
+    ],
+    [
+      '/blog/the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
+      '.lockfile-vis',
+    ],
   ]) {
-    await contrastPage.goto(`${BASE}${path}`);
+    const response = await contrastPage.goto(`${BASE}${path}`);
+    if (!response.ok()) {
+      contrastIssues.push(`${path}: HTTP ${response.status()}`);
+    }
+    for (const content of contents) {
+      const shown = contrastPage
+        .locator(`html[data-reader] ${content}`)
+        .filter({ visible: true });
+      if ((await shown.count()) === 0) {
+        contrastIssues.push(`${path}: no ${content} in reader mode`);
+      }
+    }
     await contrastPage.evaluate(axe.source);
     const texts = await contrastPage.evaluate(async () => {
       const { violations } = await window.axe.run({
@@ -1321,14 +1347,14 @@ for (const colorScheme of ['light', 'dark']) {
         }),
       );
     });
-    lowContrast.push(...texts.map((text) => `${colorScheme} ${path}: ${text}`));
+    contrastIssues.push(...texts.map((text) => `${colorScheme} ${path}: ${text}`));
   }
   await contrastContext.close();
 }
 check(
   'reader mode: text is readable on its background, in light and dark mode',
-  lowContrast.length === 0,
-  [`${lowContrast.length} texts`, ...lowContrast.slice(0, 5)].join('\n        '),
+  contrastIssues.length === 0,
+  [`${contrastIssues.length} issues`, ...contrastIssues.slice(0, 5)].join('\n        '),
 );
 
 // --- Printing: the focused window as a document, not a picture of the desktop ---
