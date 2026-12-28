@@ -287,6 +287,178 @@ check(
 );
 await page.screenshot({ path: 'docs/desktop-post-window.png' });
 
+// --- Touch screens with room for the desktop: one tap opens a post ---
+{
+  const touchContext = await browser.newContext({
+    viewport: { width: 1024, height: 768 },
+    hasTouch: true,
+  });
+  await touchContext.addInitScript(() => {
+    localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+  });
+  const tablet = await touchContext.newPage();
+  // By slug: posts with interactive examples open with a page load instead.
+  const row = tablet.locator(
+    '[data-log-slug="the-bun-lockfile-gap-when-ci-passes-with-the-old-version"]',
+  );
+  const openPosts = async () => {
+    await tablet.waitForTimeout(600);
+    return tablet.locator('[data-retro-window-id^="show:"]').count();
+  };
+  await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await tablet.waitForFunction(() => window.__osReady === true);
+  const hint = await tablet.evaluate(
+    () =>
+      getComputedStyle(
+        document.querySelector(
+          '[data-retro-window-id="term"] .retro-terminal-status-hint',
+        ),
+        '::after',
+      ).content,
+  );
+  await row.click();
+  const afterClick = await openPosts();
+  const selected = await tablet.evaluate(
+    () => document.querySelector('.retro-terminal-row--selected').dataset.logIndex,
+  );
+  await row.tap();
+  const afterTap = await openPosts();
+  check(
+    'one tap opens a post on a tablet, and one mouse click still selects it',
+    afterClick === 0 &&
+      selected === (await row.getAttribute('data-log-index')) &&
+      afterTap === 1 &&
+      hint.includes('tap a commit'),
+    JSON.stringify({ afterClick, selected, afterTap, hint }),
+  );
+  // A second quick tap, out of habit, must not reach the window that opened
+  // under it, even when the finger leaves the screen after the time of a double
+  // tap. Cover that window with a link to another post.
+  const finger = await touchContext.newCDPSession(tablet);
+  for (const [name, held] of [
+    ['the second tap of a double tap', 0],
+    ['a second tap released late', 230],
+  ]) {
+    await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await tablet.waitForFunction(() => window.__osReady === true);
+    await tablet.evaluate(() => {
+      new MutationObserver(() => {
+        const post = document.querySelector('[data-retro-window-id^="show:"]');
+        if (!post || post.querySelector('[data-cover]')) return;
+        const link = document.createElement('a');
+        link.dataset.cover = '';
+        link.href = '/blog/graphql-enums-are-unsafe';
+        link.style.cssText = 'position:absolute;inset:0;z-index:9';
+        post.append(link);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await row.scrollIntoViewIfNeeded();
+    const box = await row.locator('.retro-terminal-msg').boundingBox();
+    const point = { x: box.x + 20, y: box.y + 5 };
+    const secondPress = tablet.waitForTimeout(250);
+    await tablet.touchscreen.tap(point.x, point.y);
+    await tablet
+      .waitForSelector('[data-cover]', { state: 'attached', timeout: 5_000 })
+      .catch(() => {});
+    await secondPress;
+    await finger.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [point],
+    });
+    await tablet.waitForTimeout(held);
+    await finger.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    const afterDoubleTap = await openPosts();
+    await tablet.touchscreen.tap(point.x, point.y);
+    const afterThirdTap = await openPosts();
+    check(
+      `${name} does not click inside the opened post`,
+      afterDoubleTap === 1 && afterThirdTap === 2,
+      JSON.stringify({ afterDoubleTap, afterThirdTap }),
+    );
+  }
+  // Close is somewhere else, so it works right away: here once the window has
+  // finished scaling in, which is still within the time of a double tap.
+  await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await tablet.waitForFunction(() => window.__osReady === true);
+  await row.tap();
+  await tablet.waitForTimeout(200);
+  const close = await tablet
+    .locator('[data-retro-window-id^="show:"] .retro-terminal-close')
+    .boundingBox({ timeout: 2_000 })
+    .catch(() => null);
+  if (close) {
+    await tablet.touchscreen.tap(
+      close.x + close.width / 2,
+      close.y + close.height / 2,
+    );
+  }
+  const afterClose = await openPosts();
+  // A post with Sandpack editors replaces the document. That has to wait for
+  // the second tap too, which would otherwise land on the new one.
+  const sandpackRow = tablet.locator(
+    '[data-log-slug="dont-blindly-use-usetransition-everywhere"]',
+  );
+  await sandpackRow.scrollIntoViewIfNeeded();
+  await tablet.evaluate(() => {
+    document.addEventListener('click', (event) => {
+      sessionStorage.setItem('tapped-at', performance.timeOrigin + event.timeStamp);
+    }, { capture: true, once: true });
+  });
+  const reloaded = tablet.waitForEvent('load', { timeout: 10_000 }).then(
+    () => true,
+    () => false,
+  );
+  await sandpackRow.tap({ timeout: 5_000 }).catch(() => {});
+  const loadedAgain = await reloaded;
+  const delay = await tablet.evaluate(
+    () => performance.timeOrigin - Number(sessionStorage.getItem('tapped-at')),
+  );
+  check(
+    'a tap elsewhere works right away, and a full page load waits for a double tap',
+    close !== null && afterClose === 0 && loadedAgain && delay >= 390,
+    JSON.stringify({ afterClose, loadedAgain, delay: Math.round(delay) }),
+  );
+  // On a wide screen the post opens beside the row, and the second tap lands on
+  // the archive again. That must not bring the archive back to the front.
+  await tablet.setViewportSize({ width: 1440, height: 768 });
+  for (const slug of [
+    'the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
+    'dont-blindly-use-usetransition-everywhere',
+  ]) {
+    await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await tablet.waitForFunction(() => window.__osReady === true);
+    const wideRow = tablet.locator(`[data-log-slug="${slug}"]`);
+    await wideRow.scrollIntoViewIfNeeded();
+    const box = await wideRow.boundingBox();
+    const [left, top] = [box.x + 8, box.y + box.height / 2];
+    await tablet.touchscreen.tap(left, top);
+    await tablet.waitForTimeout(200);
+    const under = await tablet.evaluate(
+      ([px, py]) =>
+        document.elementFromPoint(px, py).closest('[data-log-slug]')?.dataset
+          .logSlug,
+      [left, top],
+    );
+    await tablet.touchscreen.tap(left, top);
+    await tablet.waitForTimeout(1_500);
+    await tablet.waitForFunction(() => window.__osReady === true);
+    const after = await tablet.evaluate(() => [
+      document.querySelector('.retro-terminal-window--active')?.dataset
+        .retroWindowId,
+      location.pathname,
+    ]);
+    check(
+      `a double tap on a row that stays visible opens ${slug}`,
+      under === slug && after.join() === `show:${slug},/blog/${slug}`,
+      JSON.stringify({ under, after }),
+    );
+  }
+  await touchContext.close();
+}
+
 // --- Accessibility: dialog semantics + F6 window cycling ---
 check(
   'windows expose a labelled role (term=region, others=dialog)',
