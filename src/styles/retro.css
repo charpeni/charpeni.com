@@ -2127,6 +2127,7 @@ html:not([data-reader]) {
     overflow: visible;
     background: none;
   }
+  .retro-terminal-wallpaper,
   .retro-terminal-crt,
   .retro-terminal-profile-toggle,
   .retro-terminal-profile-icon,

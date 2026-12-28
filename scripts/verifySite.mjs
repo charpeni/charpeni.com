@@ -882,7 +882,7 @@ await deepReader.close();
       return {
         chrome: [
           ...document.querySelectorAll(
-            '.retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-copy-mobile, .copy-code-button',
+            '.retro-terminal-wallpaper, .retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-copy-mobile, .copy-code-button',
           ),
         ]
           .filter((el) => el.checkVisibility())
@@ -1160,6 +1160,12 @@ check(
   'wallpaper: reaches the edge of a fractional-width desktop',
   (await wallpaperState()).fits,
 );
+await wallpaper.emulateMedia({ media: 'print' });
+check(
+  'wallpaper: not repainted at the height of a printed page',
+  (await wallpaperState()).paints.length === 0,
+);
+await wallpaper.emulateMedia({ media: null });
 await wallpaperContext.addCookies([
   { name: 'retro-os', value: '0', url: BASE },
 ]);

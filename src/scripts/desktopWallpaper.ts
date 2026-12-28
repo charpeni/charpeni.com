@@ -23,6 +23,8 @@ if (canvas && desktop && document.documentElement.dataset.reader !== 'true') {
   let painted = '';
 
   const draw = () => {
+    // Printing hides the canvas and stretches the desktop over every page.
+    if (canvas.offsetParent === null) return;
     // Not clientWidth: at some zoom levels the desktop is a fraction of a
     // pixel wider than that, and the canvas would fall short of the edge.
     const { width, height } = desktop.getBoundingClientRect();
