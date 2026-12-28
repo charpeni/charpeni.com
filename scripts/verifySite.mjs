@@ -330,6 +330,63 @@ check(
   }),
 );
 
+// --- Enter acts on what has focus, not always on the selected post ---
+{
+  const tab = await context.newPage();
+  const openHome = async () => {
+    await tab.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await tab.waitForFunction(() => window.__osReady === true);
+  };
+  const pathAfterEnter = async () => {
+    await tab.keyboard.press('Enter');
+    await tab.waitForTimeout(600);
+    return tab.evaluate(() => location.pathname);
+  };
+
+  await openHome();
+  await tab.locator('[data-open-legal="disclaimer"]').focus();
+  check(
+    'Enter on a desktop link follows that link',
+    (await pathAfterEnter()) === '/disclaimer',
+  );
+
+  await openHome();
+  await tab.locator('[data-log-index="0"]').focus();
+  await tab.keyboard.press('Tab');
+  await tab.keyboard.press('Tab');
+  const row = await tab.evaluate(() => {
+    const el = document.activeElement;
+    return {
+      path: el?.getAttribute('href'),
+      index: el?.dataset.logIndex,
+      selected: el?.getAttribute('aria-current') === 'true',
+    };
+  });
+  check(
+    'Tab moves the selection along with the focus',
+    row.index === '2' && row.selected,
+    JSON.stringify(row),
+  );
+  const [newTab] = await Promise.all([
+    context.waitForEvent('page', { timeout: 5000 }).catch(() => null),
+    tab.keyboard.press('ControlOrMeta+Enter'),
+  ]);
+  check(
+    'Ctrl/Cmd+Enter on a row opens the post in a new tab only',
+    newTab !== null &&
+      new URL(newTab.url()).pathname === row.path &&
+      (await tab.evaluate(() => location.pathname)) === '/' &&
+      (await tab.locator('[data-retro-window-id^="show:"]').count()) === 0,
+  );
+  await newTab?.close();
+  await tab.bringToFront();
+  check(
+    'Enter on a row reached with Tab opens that row',
+    (await pathAfterEnter()) === row.path,
+  );
+  await tab.close();
+}
+
 // --- Deep link: server-rendered show window ---
 const page2 = await context.newPage();
 page2.setDefaultTimeout(90_000);

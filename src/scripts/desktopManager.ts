@@ -1291,6 +1291,19 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
   });
 
+  // The arrow keys move on from the selected row, so the selection follows
+  // keyboard focus: a row reached with Tab becomes the selected one. The mouse
+  // focuses rows too, but its clicks decide for themselves (a modified click
+  // must not select).
+  desktopEl.addEventListener('focusin', (event) => {
+    const row = (event.target as Element).closest<HTMLElement>(
+      '[data-log-index]',
+    );
+    if (!row?.matches(':focus-visible')) return;
+    const index = Number(row.dataset.logIndex);
+    if (index !== state.cursor) setCursor(index, { scroll: false });
+  });
+
   desktopEl.addEventListener('dblclick', (event) => {
     const target = event.target as Element;
     const row = target.closest<HTMLElement>('[data-log-index]');
@@ -1415,8 +1428,22 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
           moveFocus: true,
         });
       } else if (event.key === 'Enter') {
+        // Enter belongs to whatever has focus. It opens the focused row, or
+        // the selected one from the archive itself (the log, the window frame)
+        // or with nothing focused. Buttons and other links keep their own
+        // action, and a modified Enter stays the browser's, like a modified
+        // click (see isPlainClick).
+        const row = target.closest<HTMLElement>('[data-log-index]');
+        const onArchive =
+          nothingFocused ||
+          row !== null ||
+          (focused.el.contains(target) &&
+            target.closest('a[href], button') === null);
+        const modified =
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+        if (!onArchive || modified) return;
         event.preventDefault();
-        const post = posts[state.cursor];
+        const post = posts[row ? Number(row.dataset.logIndex) : state.cursor];
         if (post) openShow(post.slug);
       }
     } else if (
