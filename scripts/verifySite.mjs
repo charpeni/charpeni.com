@@ -7,8 +7,9 @@
  * On hosts without Chromium's system libraries/fonts, point
  * LD_LIBRARY_PATH / FONTCONFIG_FILE at locally extracted copies.
  */
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
+import { imageSize } from 'image-size';
 import { chromium } from 'playwright';
 
 const BASE = process.argv[2] ?? 'http://localhost:4321';
@@ -64,6 +65,32 @@ check(
       '<link rel="canonical" href="https://charpeni.com/blog/graphql-enums-are-unsafe">',
     ) &&
     raw.includes('type="text/markdown"'),
+);
+// Social sites reserve the space from the declared size before they load the
+// image, whatever its format.
+const slugs = readdirSync(new URL('../posts', import.meta.url)).flatMap(
+  (file) => (file.endsWith('.mdx') ? [file.slice(0, -'.mdx'.length)] : []),
+);
+const wrongSizes = await Promise.all(
+  slugs.map(async (slug) => {
+    const post = await page.request.get(`${BASE}/blog/${slug}`);
+    if (!post.ok()) return [`${slug}: ${post.status()}`];
+    const html = await post.text();
+    const meta = (property) =>
+      html.match(`<meta property="og:${property}" content="([^"]*)"`)?.[1];
+    const { pathname } = new URL(meta('image'));
+    const { width, height } = imageSize(
+      readFileSync(new URL(`../public${pathname}`, import.meta.url)),
+    );
+    const declared = `${meta('image:width')}x${meta('image:height')}`;
+    const real = `${width}x${height}`;
+    return declared === real ? [] : [`${pathname}: ${declared}, is ${real}`];
+  }),
+);
+check(
+  'every post declares the real size of its social image',
+  wrongSizes.flat().length === 0,
+  wrongSizes.flat().join(', '),
 );
 const rawHome = await (await page.request.get(`${BASE}/`)).text();
 check(

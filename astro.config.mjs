@@ -49,7 +49,7 @@ const lastmodByPath = buildLastmodMap();
  * Precomputed image metadata + responsive variants. Runs here — in Node, at
  * config load — because the Cloudflare adapter prerenders pages inside
  * workerd, where node:fs and sharp do not exist. Per referenced image:
- * - byte size + MIME (RSS enclosures)
+ * - byte size + MIME (RSS enclosures) and dimensions (og:image)
  * - plaiceholder blur placeholder (banner blur-up)
  * - WebP variants at responsive widths, written to public/_opt (gitignored)
  *   so published /static/images URLs (og:image, RSS, old links) never move —
@@ -111,30 +111,32 @@ async function buildImageMeta() {
     const ext = image.slice(image.lastIndexOf('.')).toLowerCase();
     const cached = previous[image];
     // Reuse only when the source is unchanged AND the entry actually has
-    // its variants (guards against pre-variant cache entries) AND every
-    // variant file still exists on disk.
+    // its dimensions and variants (guards against older cache entries) AND
+    // every variant file still exists on disk.
     const cachedComplete =
-      !VARIANT_EXTS.has(ext) ||
-      ((cached?.variants?.length ?? 0) > 0 &&
-        cached.variants.every((v) =>
-          fs.existsSync(path.join(publicDir, ...v.path.split('/'))),
-        ));
+      cached?.width > 0 &&
+      cached.height > 0 &&
+      (!VARIANT_EXTS.has(ext) ||
+        ((cached.variants?.length ?? 0) > 0 &&
+          cached.variants.every((v) =>
+            fs.existsSync(path.join(publicDir, ...v.path.split('/'))),
+          )));
     if (cached?.stamp === stamp && cachedComplete) {
       meta[image] = cached;
       continue;
     }
 
     const buffer = fs.readFileSync(filePath);
+    const { width, height } = await sharp(buffer).metadata();
     const entry = {
       stamp,
       size: stat.size,
       mimeType: MIME[ext] ?? 'image/png',
+      width,
+      height,
       variants: [],
     };
     if (VARIANT_EXTS.has(ext)) {
-      const { width, height } = await sharp(buffer).metadata();
-      entry.width = width;
-      entry.height = height;
       const widths = [
         ...VARIANT_WIDTHS.filter((w) => w < width),
         Math.min(width, 1600),
