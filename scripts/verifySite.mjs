@@ -854,6 +854,66 @@ check(
 );
 await deepReader.close();
 
+// --- Printing: the focused window as a document, not a picture of the desktop ---
+{
+  const print = await context.newPage();
+  const pagesOf = async (options) => {
+    const pdf = (await print.pdf(options)).toString('latin1');
+    return (pdf.match(/\/Type\s*\/Page\b/g) ?? []).length;
+  };
+  // A post with a series box, callouts and long code lines.
+  await print.goto(
+    `${BASE}/blog/minimizing-risk-properly-and-safely-resolving-cves-in-your-dependencies`,
+    { waitUntil: 'networkidle' },
+  );
+  await print.waitForFunction(() => window.__osReady === true);
+  for (const [paper, options] of [
+    ['A4', { format: 'A4' }],
+    // Narrow enough for the phone layout's media query.
+    ['narrow', { width: 400, height: 1056 }],
+  ]) {
+    const pages = await pagesOf(options);
+    check(`printing a post uses several ${paper} pages`, pages > 2, `${pages}`);
+  }
+  await print.emulateMedia({ media: 'print' });
+  for (const width of [718, 400]) {
+    await print.setViewportSize({ width, height: 1000 });
+    const { chrome, clipped, labels } = await print.evaluate(() => {
+      return {
+        chrome: [
+          ...document.querySelectorAll(
+            '.retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-copy-mobile, .copy-code-button',
+          ),
+        ]
+          .filter((el) => el.checkVisibility())
+          .map((el) => el.className),
+        clipped: [
+          ...document.querySelectorAll(
+            '.retro-terminal-window--active :is(pre, .retro-terminal-show-scroll)',
+          ),
+        ]
+          .filter((el) => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1)
+          .map((el) => el.className),
+        // A label above its box ends up on the page before it.
+        labels: [
+          ...document.querySelectorAll('.callout-title, .series-stack-stamp'),
+        ].filter(
+          (el) =>
+            el.checkVisibility() &&
+            el.getBoundingClientRect().top <
+              el.offsetParent.getBoundingClientRect().top - 1,
+        ).length,
+      };
+    });
+    check(
+      `${width}px wide paper has no desktop chrome, clipped code or loose label`,
+      chrome.length === 0 && clipped.length === 0 && labels === 0,
+      [...chrome, ...clipped, `${labels} labels`].join(', '),
+    );
+  }
+  await print.close();
+}
+
 // --- Legacy ?retro=1 clears reader cookie ---
 const legacyContext = await browser.newContext();
 await legacyContext.addCookies([
