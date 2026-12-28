@@ -12,7 +12,7 @@
   X-Content-Type-Options: nosniff
   X-DNS-Prefetch-Control: on
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
 
 # Hashed, immutable build assets. Vercel added the /_astro/* rule implicitly;
 # Cloudflare serves assets with must-revalidate unless told otherwise.
@@ -63,3 +63,11 @@
 
 /blog/:slug/content
   X-Robots-Tag: noindex
+
+# Cloudflare serves .txt without a charset, and browsers then guess one that
+# garbles the dashes and quotes.
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
+
+/llms-full.txt
+  Content-Type: text/plain; charset=utf-8
