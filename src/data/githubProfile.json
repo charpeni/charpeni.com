@@ -1,183 +1,205 @@
 {
-  "generatedAt": "2026-09-30",
+  "generatedAt": "2026-12-28",
   "login": "charpeni",
   "totals": {
-    "prs": 788,
-    "repos": 151,
+    "prs": 965,
+    "repos": 157,
     "years": 12
   },
   "years": [
     {
       "year": 2026,
-      "prs": 148,
-      "commits": 395,
-      "reviews": 67,
-      "months": [225, 182, 490, 168, 102, 259, 364, 222, 453, 0, 0, 0],
+      "prs": 325,
+      "commits": 733,
+      "reviews": 85,
+      "months": [225, 176, 489, 168, 102, 259, 364, 222, 451, 539, 605, 559],
       "domains": [
+        {
+          "domain": "react",
+          "prs": 59
+        },
+        {
+          "domain": "testing",
+          "prs": 55
+        },
         {
           "domain": "tooling",
           "prs": 35
-        },
-        {
-          "domain": "react",
-          "prs": 19
         }
       ],
       "repos": [
         {
           "repo": "public-apis/public-apis",
-          "stars": 484804,
+          "stars": 506872,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "nilbuild/developer-roadmap",
-          "stars": 368606,
+          "stars": 374730,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "excalidraw/excalidraw",
-          "stars": 133324,
+          "stars": 138265,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "nodejs/node",
-          "stars": 122208,
+          "stars": 122784,
           "prs": 2,
           "domain": "tooling"
         },
         {
           "repo": "supabase/supabase",
-          "stars": 110946,
+          "stars": 116565,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "denoland/deno",
-          "stars": 108550,
+          "stars": 109135,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "oven-sh/bun",
-          "stars": 96086,
+          "stars": 97625,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "pnpm/pnpm",
-          "stars": 36716,
+          "stars": 37399,
           "prs": 2,
           "domain": "tooling"
         },
         {
           "repo": "vercel/turborepo",
-          "stars": 31156,
+          "stars": 31545,
           "prs": 8,
           "domain": "tooling"
         },
         {
           "repo": "simple-icons/simple-icons",
-          "stars": 25939,
+          "stars": 26436,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "oxc-project/oxc",
-          "stars": 22922,
+          "stars": 24073,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "openchamber/openchamber",
-          "stars": 10977,
+          "stars": 14119,
           "prs": 7,
           "domain": "other"
         },
         {
-          "repo": "voidzero-dev/vite-plus",
-          "stars": 5926,
-          "prs": 3,
-          "domain": "tooling"
-        },
-        {
           "repo": "get-bb/bb",
-          "stars": 4034,
+          "stars": 7144,
           "prs": 3,
           "domain": "other"
         },
         {
+          "repo": "voidzero-dev/vite-plus",
+          "stars": 6834,
+          "prs": 3,
+          "domain": "tooling"
+        },
+        {
           "repo": "npmx-dev/npmx.dev",
-          "stars": 3634,
+          "stars": 3704,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "rocicorp/mono",
-          "stars": 3397,
+          "stars": 3475,
           "prs": 3,
           "domain": "other"
         },
         {
           "repo": "plbrault/youre-the-os",
-          "stars": 2682,
+          "stars": 2703,
           "prs": 7,
           "domain": "other"
         },
         {
+          "repo": "clerk/javascript",
+          "stars": 1793,
+          "prs": 1,
+          "domain": "other"
+        },
+        {
+          "repo": "bundlewatch/bundlewatch",
+          "stars": 444,
+          "prs": 55,
+          "domain": "testing"
+        },
+        {
           "repo": "charpeni/react-native-url-polyfill",
-          "stars": 412,
-          "prs": 19,
+          "stars": 415,
+          "prs": 27,
           "domain": "react"
         },
         {
           "repo": "pnpm/pnpm.io",
-          "stars": 313,
+          "stars": 314,
           "prs": 3,
           "domain": "tooling"
         },
         {
           "repo": "useshortcut/shortcut-client-js",
-          "stars": 141,
-          "prs": 19,
+          "stars": 142,
+          "prs": 26,
           "domain": "other"
         },
         {
           "repo": "shortcut-cli/shortcut-cli",
-          "stars": 117,
-          "prs": 32,
+          "stars": 118,
+          "prs": 35,
           "domain": "other"
         },
         {
+          "repo": "charpeni/react-anatomy",
+          "stars": 110,
+          "prs": 32,
+          "domain": "react"
+        },
+        {
+          "repo": "hydroqc/hydroqc-ha",
+          "stars": 110,
+          "prs": 1,
+          "domain": "other"
+        },
+        {
+          "repo": "wobsoriano/oxlint-plugin-jev",
+          "stars": 101,
+          "prs": 1,
+          "domain": "tooling"
+        },
+        {
           "repo": "useshortcut/mcp-server-shortcut",
-          "stars": 98,
+          "stars": 96,
           "prs": 7,
           "domain": "other"
         },
         {
           "repo": "swc-project/pkgs",
-          "stars": 86,
+          "stars": 92,
           "prs": 2,
-          "domain": "tooling"
-        },
-        {
-          "repo": "wobsoriano/oxlint-plugin-jev",
-          "stars": 64,
-          "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "get-bb/marketplace",
-          "stars": 25,
-          "prs": 4,
-          "domain": "other"
-        },
-        {
-          "repo": "useshortcut/bb-plugin-korey",
-          "stars": 10,
-          "prs": 2,
+          "stars": 44,
+          "prs": 9,
           "domain": "other"
         },
         {
@@ -187,10 +209,22 @@
           "domain": "other"
         },
         {
+          "repo": "useshortcut/bb-plugin-korey",
+          "stars": 10,
+          "prs": 5,
+          "domain": "other"
+        },
+        {
           "repo": "charpeni/turborepo-summary-action",
           "stars": 6,
           "prs": 2,
           "domain": "tooling"
+        },
+        {
+          "repo": "charpeni/pirsch-mcp",
+          "stars": 3,
+          "prs": 3,
+          "domain": "other"
         },
         {
           "repo": "charpeni/turborepo-summary",
@@ -199,7 +233,7 @@
           "domain": "tooling"
         },
         {
-          "repo": "charpeni/pirsch-mcp",
+          "repo": "charpeni/bb-plugins",
           "stars": 1,
           "prs": 3,
           "domain": "other"
@@ -207,11 +241,23 @@
         {
           "repo": "charpeni/bilan",
           "stars": 0,
+          "prs": 57,
+          "domain": "other"
+        },
+        {
+          "repo": "melindastanbery/bb-pokemon-collection",
+          "stars": 0,
+          "prs": 2,
+          "domain": "other"
+        },
+        {
+          "repo": "charpeni/brocante",
+          "stars": 0,
           "prs": 1,
           "domain": "other"
         },
         {
-          "repo": "charpeni/bb-plugins",
+          "repo": "charpeni/bb-plugin-clove",
           "stars": 0,
           "prs": 1,
           "domain": "other"
@@ -221,9 +267,9 @@
     {
       "year": 2025,
       "prs": 141,
-      "commits": 246,
+      "commits": 237,
       "reviews": 35,
-      "months": [77, 145, 192, 166, 157, 154, 219, 238, 259, 222, 212, 244],
+      "months": [77, 145, 192, 166, 157, 154, 215, 235, 259, 222, 212, 242],
       "domains": [
         {
           "domain": "tooling",
@@ -249,55 +295,55 @@
       "repos": [
         {
           "repo": "vercel/next.js",
-          "stars": 142950,
+          "stars": 144159,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "jestjs/jest",
-          "stars": 45459,
+          "stars": 45473,
           "prs": 2,
           "domain": "testing"
         },
         {
           "repo": "microsoft/playwright-mcp",
-          "stars": 37721,
+          "stars": 41607,
           "prs": 1,
           "domain": "testing"
         },
         {
           "repo": "vercel/turborepo",
-          "stars": 31156,
+          "stars": 31545,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "community-scripts/ProxmoxVE",
-          "stars": 29705,
+          "stars": 30450,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "streetsidesoftware/cspell",
-          "stars": 1694,
+          "stars": 1715,
           "prs": 1,
           "domain": "testing"
         },
         {
           "repo": "web-infra-dev/rsdoctor",
-          "stars": 1142,
+          "stars": 1159,
           "prs": 18,
           "domain": "tooling"
         },
         {
           "repo": "js-temporal/temporal-polyfill",
-          "stars": 791,
+          "stars": 801,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "mmkal/expect-type",
-          "stars": 567,
+          "stars": 570,
           "prs": 6,
           "domain": "typescript"
         },
@@ -309,31 +355,31 @@
         },
         {
           "repo": "charpeni/react-native-url-polyfill",
-          "stars": 412,
+          "stars": 415,
           "prs": 12,
           "domain": "react"
         },
         {
           "repo": "pnpm/pnpm.io",
-          "stars": 313,
+          "stars": 314,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "useshortcut/shortcut-client-js",
-          "stars": 141,
+          "stars": 142,
           "prs": 23,
           "domain": "other"
         },
         {
           "repo": "shortcut-cli/shortcut-cli",
-          "stars": 117,
+          "stars": 118,
           "prs": 20,
           "domain": "other"
         },
         {
           "repo": "useshortcut/mcp-server-shortcut",
-          "stars": 98,
+          "stars": 96,
           "prs": 9,
           "domain": "other"
         },
@@ -351,7 +397,7 @@
         },
         {
           "repo": "jasonkuhrt/polen",
-          "stars": 22,
+          "stars": 21,
           "prs": 1,
           "domain": "other"
         },
@@ -422,37 +468,37 @@
       "repos": [
         {
           "repo": "screenpipe/screenpipe",
-          "stars": 21784,
+          "stars": 22891,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "apollographql/apollo-client",
-          "stars": 19804,
+          "stars": 19784,
           "prs": 1,
           "domain": "graphql"
         },
         {
           "repo": "getsentry/sentry-javascript",
-          "stars": 8750,
+          "stars": 8822,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "lobehub/lobe-ui",
-          "stars": 2212,
+          "stars": 2331,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "apollographql/apollo-cache-persist",
-          "stars": 1418,
+          "stars": 1417,
           "prs": 2,
           "domain": "graphql"
         },
         {
           "repo": "getsentry/sentry-docs",
-          "stars": 446,
+          "stars": 457,
           "prs": 1,
           "domain": "other"
         },
@@ -464,13 +510,13 @@
         },
         {
           "repo": "useshortcut/shortcut-client-js",
-          "stars": 141,
+          "stars": 142,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "statelyai/docs",
-          "stars": 38,
+          "stars": 43,
           "prs": 1,
           "domain": "other"
         },
@@ -527,61 +573,61 @@
       "repos": [
         {
           "repo": "nilbuild/developer-roadmap",
-          "stars": 368606,
+          "stars": 374730,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "apache/superset",
-          "stars": 74991,
+          "stars": 76161,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "recharts/recharts",
-          "stars": 27606,
+          "stars": 27986,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "apollographql/apollo-client",
-          "stars": 19804,
+          "stars": 19784,
           "prs": 2,
           "domain": "graphql"
         },
         {
           "repo": "sindresorhus/type-fest",
-          "stars": 17428,
+          "stars": 17583,
           "prs": 2,
           "domain": "typescript"
         },
         {
           "repo": "dotansimha/graphql-code-generator",
-          "stars": 11261,
+          "stars": 11272,
           "prs": 11,
           "domain": "graphql"
         },
         {
           "repo": "jmforsythe/Git-Heat-Map",
-          "stars": 1033,
+          "stars": 1030,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "charpeni/react-native-url-polyfill",
-          "stars": 412,
+          "stars": 415,
           "prs": 15,
           "domain": "react"
         },
         {
           "repo": "the-guild-org/website",
-          "stars": 165,
+          "stars": 167,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "useshortcut/shortcut-client-js",
-          "stars": 141,
+          "stars": 142,
           "prs": 2,
           "domain": "other"
         },
@@ -599,13 +645,13 @@
         },
         {
           "repo": "recharts/recharts.org",
-          "stars": 47,
+          "stars": 45,
           "prs": 4,
           "domain": "react"
         },
         {
           "repo": "jfromaniello/lru-memoizer",
-          "stars": 31,
+          "stars": 32,
           "prs": 1,
           "domain": "other"
         },
@@ -628,16 +674,16 @@
           "domain": "other"
         },
         {
-          "repo": "charpeni/recharts.org",
-          "stars": 0,
-          "prs": 3,
-          "domain": "react"
-        },
-        {
           "repo": "SimonPringleWallace/code-gen-issue",
           "stars": 0,
           "prs": 3,
           "domain": "other"
+        },
+        {
+          "repo": "charpeni/recharts.org",
+          "stars": 0,
+          "prs": 3,
+          "domain": "react"
         }
       ]
     },
@@ -668,49 +714,49 @@
       "repos": [
         {
           "repo": "expo/expo",
-          "stars": 52508,
+          "stars": 54335,
           "prs": 6,
           "domain": "react"
         },
         {
           "repo": "jestjs/jest",
-          "stars": 45459,
+          "stars": 45473,
           "prs": 3,
           "domain": "testing"
         },
         {
           "repo": "mantinedev/mantine",
-          "stars": 31787,
+          "stars": 32154,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "apollographql/apollo-client",
-          "stars": 19804,
+          "stars": 19784,
           "prs": 2,
           "domain": "graphql"
         },
         {
           "repo": "mdn/content",
-          "stars": 11014,
+          "stars": 11249,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "ckeditor/ckeditor5",
-          "stars": 10498,
+          "stars": 10519,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "GoogleChrome/lighthouse-ci",
-          "stars": 7100,
+          "stars": 7207,
           "prs": 1,
           "domain": "testing"
         },
         {
           "repo": "statoscope/statoscope",
-          "stars": 1579,
+          "stars": 1576,
           "prs": 1,
           "domain": "other"
         },
@@ -722,25 +768,25 @@
         },
         {
           "repo": "charpeni/react-native-url-polyfill",
-          "stars": 412,
+          "stars": 415,
           "prs": 8,
           "domain": "react"
         },
         {
           "repo": "alexnault/classix",
-          "stars": 217,
+          "stars": 218,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "swc-project/website",
-          "stars": 111,
+          "stars": 113,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "CircleCI-Public/cimg-node",
-          "stars": 46,
+          "stars": 47,
           "prs": 1,
           "domain": "other"
         },
@@ -787,73 +833,73 @@
       "repos": [
         {
           "repo": "DefinitelyTyped/DefinitelyTyped",
-          "stars": 51449,
+          "stars": 51546,
           "prs": 1,
           "domain": "typescript"
         },
         {
           "repo": "jestjs/jest",
-          "stars": 45459,
+          "stars": 45473,
           "prs": 3,
           "domain": "testing"
         },
         {
           "repo": "GoogleChrome/lighthouse-ci",
-          "stars": 7100,
+          "stars": 7207,
           "prs": 2,
           "domain": "testing"
         },
         {
           "repo": "import-js/eslint-plugin-import",
-          "stars": 5947,
+          "stars": 5958,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "GoogleChrome/web.dev",
-          "stars": 3615,
+          "stars": 3603,
           "prs": 2,
           "domain": "other"
         },
         {
           "repo": "statoscope/statoscope",
-          "stars": 1579,
+          "stars": 1576,
           "prs": 3,
           "domain": "other"
         },
         {
           "repo": "benjamn/ast-types",
-          "stars": 1175,
+          "stars": 1177,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "jsdom/whatwg-url",
-          "stars": 421,
+          "stars": 423,
           "prs": 1,
           "domain": "testing"
         },
         {
           "repo": "charpeni/react-native-url-polyfill",
-          "stars": 412,
+          "stars": 415,
           "prs": 20,
           "domain": "react"
         },
         {
           "repo": "useshortcut/shortcut-client-js",
-          "stars": 141,
+          "stars": 142,
           "prs": 14,
           "domain": "other"
         },
         {
           "repo": "shortcut-cli/shortcut-cli",
-          "stars": 117,
+          "stars": 118,
           "prs": 2,
           "domain": "other"
         },
         {
           "repo": "charpeni/sync-external-contributions",
-          "stars": 45,
+          "stars": 47,
           "prs": 1,
           "domain": "other"
         }
@@ -878,31 +924,31 @@
       "repos": [
         {
           "repo": "react/react-native",
-          "stars": 126776,
+          "stars": 127259,
           "prs": 2,
           "domain": "react"
         },
         {
           "repo": "wix/react-native-navigation",
-          "stars": 13176,
+          "stars": 13169,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "DylanVann/react-native-fast-image",
-          "stars": 8411,
+          "stars": 8418,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "jsdom/whatwg-url",
-          "stars": 421,
+          "stars": 423,
           "prs": 1,
           "domain": "testing"
         },
         {
           "repo": "charpeni/react-native-url-polyfill",
-          "stars": 412,
+          "stars": 415,
           "prs": 22,
           "domain": "react"
         },
@@ -937,103 +983,103 @@
       "repos": [
         {
           "repo": "react/react-native",
-          "stars": 126776,
+          "stars": 127259,
           "prs": 5,
           "domain": "react"
         },
         {
           "repo": "react/create-react-app",
-          "stars": 103247,
+          "stars": 103175,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "oblador/react-native-vector-icons",
-          "stars": 17918,
+          "stars": 17933,
           "prs": 1,
           "domain": "react"
         },
         {
-          "repo": "facebook/flipper",
-          "stars": 13453,
+          "repo": "meta/flipper",
+          "stars": 13437,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "wix/react-native-navigation",
-          "stars": 13176,
+          "stars": 13169,
           "prs": 3,
           "domain": "react"
         },
         {
           "repo": "remarkjs/remark",
-          "stars": 9010,
+          "stars": 9060,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "react/metro",
-          "stars": 5642,
+          "stars": 5669,
           "prs": 2,
           "domain": "tooling"
         },
         {
           "repo": "jorgebastida/awslogs",
-          "stars": 4994,
+          "stars": 4986,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "react-native-share/react-native-share",
-          "stars": 3894,
+          "stars": 3890,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "margelo/react-native-blur",
-          "stars": 3877,
+          "stars": 3878,
           "prs": 4,
           "domain": "react"
         },
         {
           "repo": "callstack/react-native-testing-library",
-          "stars": 3421,
+          "stars": 3438,
           "prs": 3,
           "domain": "testing"
         },
         {
           "repo": "wix/react-native-notifications",
-          "stars": 3339,
+          "stars": 3330,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "jeremybarbet/react-native-modalize",
-          "stars": 2880,
+          "stars": 2868,
           "prs": 2,
           "domain": "react"
         },
         {
           "repo": "react/react-native-website",
-          "stars": 2162,
+          "stars": 2174,
           "prs": 22,
           "domain": "react"
         },
         {
           "repo": "react-native-segmented-control/segmented-control",
-          "stars": 665,
+          "stars": 662,
           "prs": 8,
           "domain": "react"
         },
         {
           "repo": "charpeni/react-native-url-polyfill",
-          "stars": 412,
+          "stars": 415,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "Instabug/Instabug-React-Native",
-          "stars": 328,
+          "stars": 326,
           "prs": 1,
           "domain": "react"
         },
@@ -1045,13 +1091,13 @@
         },
         {
           "repo": "useshortcut/shortcut-client-js",
-          "stars": 141,
+          "stars": 142,
           "prs": 13,
           "domain": "other"
         },
         {
           "repo": "shortcut-cli/shortcut-cli",
-          "stars": 117,
+          "stars": 118,
           "prs": 1,
           "domain": "other"
         },
@@ -1078,67 +1124,67 @@
       "repos": [
         {
           "repo": "react/react-native",
-          "stars": 126776,
+          "stars": 127259,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "react-navigation/react-navigation",
-          "stars": 24510,
+          "stars": 24549,
           "prs": 3,
           "domain": "react"
         },
         {
           "repo": "react-native-image-picker/react-native-image-picker",
-          "stars": 8633,
+          "stars": 8625,
           "prs": 8,
           "domain": "react"
         },
         {
           "repo": "satya164/react-native-tab-view",
-          "stars": 5104,
+          "stars": 5093,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "meliorence/react-native-render-html",
-          "stars": 3663,
+          "stars": 3649,
           "prs": 2,
           "domain": "react"
         },
         {
           "repo": "Bogdanp/awesome-advent-of-code",
-          "stars": 3226,
+          "stars": 3239,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "react/react-native-website",
-          "stars": 2162,
+          "stars": 2174,
           "prs": 8,
           "domain": "react"
         },
         {
           "repo": "facebookincubator/spectrum",
-          "stars": 1970,
+          "stars": 1967,
           "prs": 4,
           "domain": "other"
         },
         {
           "repo": "react-native-documents/document-picker",
-          "stars": 1513,
+          "stars": 1509,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "react-native-community/jsc-android-buildscripts",
-          "stars": 1072,
+          "stars": 1073,
           "prs": 2,
           "domain": "react"
         },
         {
           "repo": "wix-incubator/react-native-zss-rich-text-editor",
-          "stars": 835,
+          "stars": 833,
           "prs": 11,
           "domain": "react"
         },
@@ -1150,25 +1196,19 @@
         },
         {
           "repo": "inProgress-team/react-native-meteor",
-          "stars": 688,
+          "stars": 687,
           "prs": 2,
           "domain": "react"
         },
         {
           "repo": "react-navigation/react-native-safe-area-view",
-          "stars": 656,
+          "stars": 655,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "CRAlpha/react-native-wkwebview",
-          "stars": 638,
-          "prs": 1,
-          "domain": "react"
-        },
-        {
-          "repo": "react-navigation/tabs",
-          "stars": 327,
+          "stars": 637,
           "prs": 1,
           "domain": "react"
         },
@@ -1176,6 +1216,12 @@
           "repo": "react-navigation/react-navigation.github.io",
           "stars": 325,
           "prs": 6,
+          "domain": "react"
+        },
+        {
+          "repo": "react-navigation/tabs",
+          "stars": 324,
+          "prs": 1,
           "domain": "react"
         },
         {
@@ -1221,55 +1267,55 @@
       "repos": [
         {
           "repo": "react/react-native",
-          "stars": 126776,
+          "stars": 127259,
           "prs": 6,
           "domain": "react"
         },
         {
           "repo": "yarnpkg/yarn",
-          "stars": 41474,
+          "stars": 41446,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "angular/angular-cli",
-          "stars": 27021,
+          "stars": 27020,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "react-navigation/react-navigation",
-          "stars": 24510,
+          "stars": 24549,
           "prs": 3,
           "domain": "react"
         },
         {
           "repo": "PatrickJS/awesome-angular",
-          "stars": 10078,
+          "stars": 10102,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "aksonov/react-native-router-flux",
-          "stars": 8913,
+          "stars": 8903,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "react/react-native-website",
-          "stars": 2162,
+          "stars": 2174,
           "prs": 4,
           "domain": "react"
         },
         {
           "repo": "thymikee/jest-preset-angular",
-          "stars": 919,
+          "stars": 916,
           "prs": 1,
           "domain": "testing"
         },
         {
           "repo": "inProgress-team/react-native-meteor",
-          "stars": 688,
+          "stars": 687,
           "prs": 3,
           "domain": "react"
         },
@@ -1281,7 +1327,7 @@
         },
         {
           "repo": "sherweb/ngx-materialize",
-          "stars": 312,
+          "stars": 311,
           "prs": 39,
           "domain": "other"
         },
@@ -1318,85 +1364,85 @@
       "repos": [
         {
           "repo": "ohmyzsh/ohmyzsh",
-          "stars": 190014,
+          "stars": 191781,
           "prs": 1,
           "domain": "tooling"
         },
         {
           "repo": "react/react-native",
-          "stars": 126776,
+          "stars": 127259,
           "prs": 13,
           "domain": "react"
         },
         {
           "repo": "sveltejs/svelte",
-          "stars": 88235,
+          "stars": 90517,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "Dogfalo/materialize",
-          "stars": 38802,
+          "stars": 38746,
           "prs": 1,
           "domain": "other"
         },
         {
           "repo": "jondot/awesome-react-native",
-          "stars": 35714,
+          "stars": 35715,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "reactnativecn/react-native-guide",
-          "stars": 17823,
+          "stars": 17797,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "react-native-camera/react-native-camera",
-          "stars": 9630,
+          "stars": 9616,
           "prs": 4,
           "domain": "react"
         },
         {
           "repo": "aksonov/react-native-router-flux",
-          "stars": 8913,
+          "stars": 8903,
           "prs": 26,
           "domain": "react"
         },
         {
           "repo": "itinance/react-native-fs",
-          "stars": 5045,
+          "stars": 5036,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "facebookarchive/react-native-fbsdk",
-          "stars": 2973,
+          "stars": 2969,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "ArnaudRinquin/react-native-radio-buttons",
-          "stars": 410,
+          "stars": 409,
           "prs": 1,
           "domain": "react"
         },
         {
           "repo": "react-native-simple-router-community/react-native-simple-router",
-          "stars": 264,
+          "stars": 265,
           "prs": 37,
           "domain": "react"
         },
         {
           "repo": "rangle/ngCourse2",
-          "stars": 182,
+          "stars": 181,
           "prs": 2,
           "domain": "other"
         },
         {
           "repo": "jucastilhoduarte/react-native-form",
-          "stars": 146,
+          "stars": 145,
           "prs": 1,
           "domain": "react"
         },
