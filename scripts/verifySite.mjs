@@ -882,7 +882,7 @@ await deepReader.close();
       return {
         chrome: [
           ...document.querySelectorAll(
-            '.retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-copy-mobile, .copy-code-button',
+            '.retro-terminal-wallpaper, .retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-copy-mobile, .copy-code-button',
           ),
         ]
           .filter((el) => el.checkVisibility())
@@ -1068,6 +1068,145 @@ check(
     )),
 );
 await introContext.close();
+
+// --- Desktop wallpaper: paints and geometry across size + density ---
+// `viewport: null` leaves the density alone, and the override is cleared
+// between steps: Chromium only reports the first density override.
+const wallpaperContext = await browser.newContext({ viewport: null });
+await wallpaperContext.addInitScript(() => {
+  window.__paints = [];
+  const { putImageData } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+    window.__paints.push(`${this.canvas.width}x${this.canvas.height}`);
+    return putImageData.apply(this, args);
+  };
+});
+const wallpaper = await wallpaperContext.newPage();
+wallpaper.setDefaultTimeout(90_000);
+const cdp = await wallpaperContext.newCDPSession(wallpaper);
+const wallpaperState = async () => {
+  await wallpaper.waitForTimeout(400);
+  return wallpaper.evaluate(() => {
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const box = canvas.getBoundingClientRect();
+    const desktop = canvas.parentElement.getBoundingClientRect();
+    const cells = [box.width / canvas.width, box.height / canvas.height];
+    const paints = window.__paints;
+    window.__paints = [];
+    return {
+      paints,
+      fits:
+        box.width >= desktop.width &&
+        box.height >= desktop.height &&
+        cells.every((cell) => {
+          const devicePx = cell * devicePixelRatio;
+          return Math.abs(devicePx - Math.round(devicePx)) < 0.05;
+        }),
+    };
+  });
+};
+await wallpaper.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+const wallpaperRuns = [['load', await wallpaperState()]];
+check(
+  // The sun is on the right, so any ink in the left half is mountains.
+  'wallpaper: visible, with mountains',
+  await wallpaper.evaluate(() => {
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const { data } = canvas
+      .getContext('2d')
+      .getImageData(0, 0, canvas.width / 2, canvas.height);
+    return (
+      canvas.checkVisibility({
+        opacityProperty: true,
+        visibilityProperty: true,
+      }) &&
+      data.some((value) => value > 0)
+    );
+  }),
+);
+for (const [name, width, height, deviceScaleFactor] of [
+  ['resize + density', 1024, 640, 1.25],
+  ['density only', 0, 0, 1.5],
+]) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor,
+    mobile: false,
+  });
+  wallpaperRuns.push([name, await wallpaperState()]);
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+  wallpaperRuns.push([`${name}, back`, await wallpaperState()]);
+}
+check(
+  // A size + density change can go through an in-between grid, which is a
+  // picture of its own. Painting the same grid twice in a row is the waste.
+  'wallpaper: repaints on size and density changes, without consecutive duplicates',
+  wallpaperRuns.every(
+    ([, { paints, fits }]) =>
+      fits &&
+      paints.length > 0 &&
+      paints.every((grid, i) => grid !== paints[i - 1]),
+  ),
+  wallpaperRuns
+    .map(([name, { paints, fits }]) => `${name}: ${paints}${fits ? '' : ' (misfit)'}`)
+    .join('; '),
+);
+// 600.4px rounds down to exactly 200 cells, which would miss the edge.
+await wallpaper.evaluate(() => {
+  document.querySelector('.retro-terminal-shell').style.width = '600.4px';
+});
+check(
+  'wallpaper: reaches the edge of a fractional-width desktop',
+  (await wallpaperState()).fits,
+);
+await wallpaper.emulateMedia({ media: 'print' });
+check(
+  'wallpaper: not repainted at the height of a printed page',
+  (await wallpaperState()).paints.length === 0,
+);
+await wallpaper.emulateMedia({ media: null });
+// 418px isn't a whole number of cells, so the canvas is taller than that.
+await cdp.send('Emulation.setDeviceMetricsOverride', {
+  width: 1280,
+  height: 418,
+  deviceScaleFactor: 1,
+  mobile: false,
+});
+await wallpaper.goto(
+  `${BASE}/blog/protecting-against-compromised-packages-with-minimum-release-age#yarn-berry`,
+  { waitUntil: 'networkidle' },
+);
+check(
+  'wallpaper: a #heading link does not scroll the desktop to its overhang',
+  await wallpaper.evaluate(() => {
+    const shell = document.querySelector('.retro-terminal-shell');
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const { scrollTop } = document.querySelector(
+      '.retro-terminal-window--active .retro-terminal-show-scroll',
+    );
+    return (
+      canvas.offsetHeight > shell.clientHeight &&
+      scrollTop > 0 &&
+      shell.scrollTop === 0 &&
+      canvas.parentElement.scrollTop === 0
+    );
+  }),
+);
+await wallpaperContext.addCookies([
+  { name: 'retro-os', value: '0', url: BASE },
+]);
+await wallpaper.reload({ waitUntil: 'networkidle' });
+await wallpaper.setViewportSize({ width: 1000, height: 700 });
+check(
+  'wallpaper: never painted in reader mode',
+  await wallpaper.evaluate(
+    () =>
+      document.documentElement.dataset.reader === 'true' &&
+      window.__paints.length === 0,
+  ),
+);
+await wallpaperContext.close();
 
 await browser.close();
 

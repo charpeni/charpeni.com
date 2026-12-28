@@ -73,15 +73,35 @@ html:not([data-reader]) {
 .retro-terminal-desktop {
   position: absolute;
   inset: 0;
+  /* The wallpaper ends on a whole cell, just past the edge. Clip it here: the
+   * shell's `hidden` would still let a #heading link scroll to it. */
+  overflow: clip;
   background-color: #f4ecd8;
-  background-image: radial-gradient(circle, #d4c9a8 1px, transparent 1.5px);
-  background-size: 24px 24px;
-  background-position: 0 0;
   color: #2a2a2a;
   font-family:
     ui-monospace, 'SF Mono', 'Menlo', 'JetBrains Mono', 'Courier New', monospace;
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* Sized and drawn by scripts/desktopWallpaper.ts; it fades in because the
+ * script runs after the first paint. */
+.retro-terminal-wallpaper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  opacity: 0;
+  transition: opacity 0.4s ease-out;
+}
+.retro-terminal-wallpaper--drawn {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .retro-terminal-wallpaper {
+    transition: none;
+  }
 }
 
 .retro-terminal-crt {
@@ -151,6 +171,10 @@ html:not([data-reader]) {
     0 8px 22px rgba(42, 42, 42, 0.22);
 }
 .retro-terminal-launcher-label {
+  /* Paper under the text: the wallpaper's peaks reach this high. */
+  padding: 0 8px;
+  border: 1px solid #d4c9a8;
+  background: #fbf6e9;
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: lowercase;
@@ -569,7 +593,6 @@ html:not([data-reader]) {
   }
   .retro-terminal-desktop {
     font-size: 12px;
-    background-size: 18px 18px;
   }
   .retro-terminal-crt {
     opacity: 0.72;
@@ -2107,6 +2130,7 @@ html:not([data-reader]) {
     overflow: visible;
     background: none;
   }
+  .retro-terminal-wallpaper,
   .retro-terminal-crt,
   .retro-terminal-profile-toggle,
   .retro-terminal-profile-icon,

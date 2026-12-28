@@ -4,6 +4,7 @@ import Window from '@/components/desktop/Window.astro';
 import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
 import ContactContent from '@/components/reader/ContactContent.astro';
 import LegalContent from '@/components/reader/LegalContent.astro';
+import { ghMonths, githubProfile } from '@/utils/githubProfile';
 import { shortHash } from '@/utils/graph';
 import { getResponsiveImage } from '@/utils/postMeta';
 import {
@@ -86,6 +87,11 @@ const termFitW = termFitWidth(posts);
 
 <div class="retro-terminal-shell" data-desktop-shell>
   <div class="retro-terminal-desktop">
+    {/* Mountains drawn from the contribution history by desktopWallpaper.ts. */}
+    <canvas
+      class="retro-terminal-wallpaper retro-only"
+      aria-hidden="true"
+      data-months={JSON.stringify(ghMonths(githubProfile))}></canvas>
     <div class="retro-terminal-crt retro-only" aria-hidden="true"></div>
 
     <button
@@ -387,6 +393,7 @@ const termFitW = termFitWidth(posts);
   />
 
   <script>
+    import '@/scripts/desktopWallpaper';
     import '@/scripts/desktopManager';
   </script>
 </div>
