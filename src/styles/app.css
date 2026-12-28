@@ -41,6 +41,9 @@ html[data-reader] .img-center figcaption {
 html[data-reader] .lv-arrow {
   color: var(--lv-muted);
 }
+html[data-reader]:not(.dark) .fm-initials {
+  color: var(--color-blue-700);
+}
 html[data-reader] pre.twoslash {
   --twoslash-error-color: var(--color-red-400);
 
