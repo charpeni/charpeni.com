@@ -11,6 +11,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.mjs",
+    "verify": "node scripts/verifySite.mjs",
     "type-check": "astro check",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",

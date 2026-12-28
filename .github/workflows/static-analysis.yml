@@ -20,12 +20,16 @@ jobs:
             command: pnpm lint
           - task: test
             command: pnpm test
+            browser: true
           - task: format
             command: pnpm format:check
           - task: type-check
             command: pnpm type-check
           - task: build
             command: pnpm build
+          - task: verify
+            command: pnpm build && pnpm preview --background && pnpm verify
+            browser: true
     name: ${{ matrix.task }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,5 +42,8 @@ jobs:
           cache: 'pnpm'
       - name: Install dependencies
         run: pnpm install
+      - name: Install Chromium
+        if: matrix.browser
+        run: pnpm exec playwright install --with-deps --only-shell chromium
       - name: ${{ matrix.task }}
         run: ${{ matrix.command }}

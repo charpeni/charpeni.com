@@ -7,9 +7,16 @@
  * On hosts without Chromium's system libraries/fonts, point
  * LD_LIBRARY_PATH / FONTCONFIG_FILE at locally extracted copies.
  */
+import { readdirSync } from 'node:fs';
+
 import { chromium } from 'playwright';
 
 const BASE = process.argv[2] ?? 'http://localhost:4321';
+// Derived, not hardcoded — every new post used to silently break the three
+// exact-count checks below.
+const POST_COUNT = readdirSync(new URL('../posts', import.meta.url)).filter(
+  (f) => f.endsWith('.mdx'),
+).length;
 const results = [];
 
 function check(name, condition, detail = '') {
@@ -19,7 +26,13 @@ function check(name, condition, detail = '') {
   );
 }
 
-const browser = await chromium.launch();
+// Only the site itself may decide the result. Comments or analytics that hang
+// would hold every `networkidle` below, so other hosts don't resolve at all.
+const browser = await chromium.launch({
+  args: [
+    `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${new URL(BASE).hostname}`,
+  ],
+});
 const context = await browser.newContext({
   viewport: { width: 1400, height: 900 },
 });
@@ -97,10 +110,10 @@ check(
   }),
 );
 check(
-  'term log lists all 36 posts with graph svg + hashes',
-  (await page.locator('[data-log-index]').count()) === 36 &&
-    (await page.locator('.retro-terminal-graph').count()) === 36 &&
-    (await page.locator('.retro-terminal-hash').count()) === 36,
+  `term log lists all ${POST_COUNT} posts with graph svg + hashes`,
+  (await page.locator('[data-log-index]').count()) === POST_COUNT &&
+    (await page.locator('.retro-terminal-graph').count()) === POST_COUNT &&
+    (await page.locator('.retro-terminal-hash').count()) === POST_COUNT,
 );
 
 // Adoption probe: a JS property on the adopted node survives interactions.
@@ -166,15 +179,44 @@ check(
   await tab?.close();
 }
 
-// Keyboard: ArrowDown then Enter opens the second post as a window.
+// Keyboard: ArrowDown then Enter opens the second post. It can be any post,
+// even one that opens with a page load, so only its window and URL count here.
+const secondPost = await page.getAttribute(
+  '[data-log-index="1"]',
+  'data-log-slug',
+);
 await page.keyboard.press('ArrowDown');
 await page.keyboard.press('Enter');
-await page.waitForSelector('[data-retro-window-id^="show:"]');
-await page.waitForFunction(() =>
-  document.querySelector('[data-retro-window-id^="show:"] .prose'),
+await page.waitForFunction(
+  (id) =>
+    window.__osReady === true &&
+    document.querySelector(`[data-retro-window-id="${id}"] .prose`),
+  `show:${secondPost}`,
 );
 check(
-  'Enter opened a show window; partial content adopted; URL pushed',
+  'ArrowDown and Enter open the second post',
+  await page.evaluate(
+    (slug) =>
+      location.pathname === `/blog/${slug}` &&
+      document.querySelector('.retro-terminal-window--active').dataset
+        .retroWindowId === `show:${slug}`,
+    secondPost,
+  ),
+);
+await page.keyboard.press('Escape');
+
+// The next checks need a long post with code, opened without a page load.
+await page.evaluate(() => {
+  document.querySelector('[data-retro-window-id="term"]').__adopted = 'yes';
+});
+await page
+  .locator('[data-log-slug="graphql-enums-are-unsafe"]')
+  .dispatchEvent('dblclick');
+await page.waitForSelector(
+  '[data-retro-window-id="show:graphql-enums-are-unsafe"] .prose',
+);
+check(
+  'opening a post adopts its partial content and pushes its URL',
   await page.evaluate(() => {
     const win = document.querySelector('[data-retro-window-id^="show:"]');
     const slug = win.dataset.retroWindowId.slice(5);
@@ -974,9 +1016,9 @@ const llms = await page.request.get(`${BASE}/llms.txt`);
 const llmsFull = await page.request.get(`${BASE}/llms-full.txt`);
 const rss = await page.request.get(`${BASE}/blog/rss.xml`);
 check(
-  'llms.txt (36 posts), llms-full.txt, and RSS served',
+  `llms.txt (${POST_COUNT} posts), llms-full.txt, and RSS served`,
   llms.status() === 200 &&
-    ((await llms.text()).match(/^### /gm) ?? []).length === 36 &&
+    ((await llms.text()).match(/^### /gm) ?? []).length === POST_COUNT &&
     llmsFull.status() === 200 &&
     rss.status() === 200 &&
     (await rss.text()).includes('<rss version="2.0"'),
@@ -1060,11 +1102,13 @@ check(
   'archive-agent intro plays in a fresh browser; Enter skips without opening',
   introPlaying &&
     (await intro.evaluate(
-      () =>
+      (expectedRows) =>
         !document.querySelector('.retro-terminal-content--loading') &&
         !document.querySelector('[data-retro-window-id^="show:"]') &&
-        document.querySelectorAll('.retro-terminal-row').length === 36 &&
+        document.querySelectorAll('.retro-terminal-row').length ===
+          expectedRows &&
         localStorage.getItem('retro-terminal-agent-intro-seen:v1') === '1',
+      POST_COUNT,
     )),
 );
 await introContext.close();
