@@ -12,7 +12,7 @@ There is probably a ton of ways to create an example app for your React Native l
 
 The naive and common approach will be to use: `yarn add file:../` to add your library to your example app, and that would probably work great! But, you would have to reinstall your package on every lib change, if you don’t forget it. Some libraries are using something similar, with a custom script to automatically watch and update files on changes (`watchman` / `rsync`), this may be great engineering but certainly not the best developer experience! (See [wix/wml](https://github.com/wix/wml)).
 
-Then, what about symlinks? Well, [Metro doesn’t follow them](https://github.com/facebook/metro/issues/1), so you can forget about symlinks and yarn link or you will end up with:
+Then, what about symlinks? Well, [Metro doesn’t follow them](https://github.com/react/metro/issues/1), so you can forget about symlinks and yarn link or you will end up with:
 
 > Unable to resolve module ... Module does not exist in the module map or in these directories
 
@@ -28,7 +28,7 @@ What if I told you that there is an easier way, without hassle?
 
 ## Link your library using 🚇 Metro
 
-With [Metro bundler](https://facebook.github.io/metro/), you can link your library to an example app without any extraneous dependencies.
+With [Metro bundler](https://metrobundler.dev/), you can link your library to an example app without any extraneous dependencies.
 
 - No need to **sync** your library on each change.
 - No need of **symlinks** (which are not followed by Metro).
@@ -136,12 +136,12 @@ Your example app should be up and running! 🎉
 
 For further information, you can refer to [this commit](https://github.com/charpeni/react-native-lib-example-app/commit/443d0b309efc5a606b12158c935bbde5b9858e94).
 
-For [further documentation on configuring Metro](https://facebook.github.io/metro/docs/en/configuration).
+For [further documentation on configuring Metro](https://metrobundler.dev/docs/configuration/).
 
 A full example repository is also available here: [https://github.com/charpeni/react-native-lib-example-app](https://github.com/charpeni/react-native-lib-example-app)
 
 ## What’s next?
 
-Interested in testing this or you’d like to maintain or work on React Native libraries? Come see us in the [☂️ Lean Core initiative](https://github.com/facebook/react-native/issues/23313).
+Interested in testing this or you’d like to maintain or work on React Native libraries? Come see us in the [☂️ Lean Core initiative](https://github.com/react/react-native/issues/23313).
 
 There’s also plenty of libs that are waiting on this developer experience improvement in the React Native Community: [https://github.com/react-native-community](https://github.com/react-native-community)
