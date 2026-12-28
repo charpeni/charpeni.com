@@ -86,14 +86,16 @@ function replacePage(
 const worker = {
   async fetch(request: Request, env: Env, ctx: Ctx): Promise<Response> {
     const { origin, pathname } = new URL(request.url);
-    const format = preferredFormat(request.headers.get('Accept'));
+    const format = ['GET', 'HEAD'].includes(request.method)
+      ? preferredFormat(request.headers.get('Accept'))
+      : 'html';
     const markdownPath = markdownPathFor(pathname);
 
     // `handle` asks the asset layer for the URL only. With the whole request,
     // it does what it does without a worker: redirects, 304, 405 and the
-    // headers of public/_headers.
+    // headers of public/_headers. A copy, because a body can be sent only once.
     const serve = async (original: Request): Promise<Response> => {
-      const asset = await env.ASSETS.fetch(original);
+      const asset = await env.ASSETS.fetch(original.clone());
       return asset.status === 404 ? handle(original, env, ctx) : asset;
     };
 
