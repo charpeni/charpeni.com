@@ -50,10 +50,10 @@ test('clampResize honours min sizes and viewport', () => {
     w: 350,
     h: 350,
   });
-  // Shrunk below minimums → clamped to MIN_W (240) / MIN_H (140).
+  // Shrunk below minimums → clamped to MIN_W (240) / MIN_H (160).
   assert.deepEqual(clampResize(origin, -500, -500, 1400, 900, 'show:x'), {
     w: 240,
-    h: 140,
+    h: 160,
   });
 });
 
@@ -100,6 +100,18 @@ test('on short viewports the home window keeps a usable height', () => {
   // and the window extends over the footer, never past 20px from the edge.
   assert.deepEqual(termVerticalGeom(690), { y: 201, h: 400 });
   assert.deepEqual(termVerticalGeom(600), { y: 201, h: 379 });
+});
+
+test('on very short viewports the home window stays inside the viewport', () => {
+  // A desktop browser with its devtools docked at the bottom.
+  assert.deepEqual(termVerticalGeom(480), { y: 201, h: 259 });
+  assert.deepEqual(termVerticalGeom(381), { y: 201, h: 160 });
+  // No room left under the card: overlap it instead of the bottom edge.
+  assert.deepEqual(termVerticalGeom(300), { y: 120, h: 160 });
+  for (let vh = 200; vh <= 1440; vh += 1) {
+    const { y, h } = termVerticalGeom(vh);
+    assert.ok(y >= 20 && y + h <= vh - 20, `${vh}: y=${y} h=${h}`);
+  }
 });
 
 test('the home window follows measured bands (a taller, wrapped card)', () => {
