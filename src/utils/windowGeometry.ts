@@ -7,7 +7,6 @@
  */
 
 export type WinGeom = { x: number; y: number; w: number; h: number };
-export type WinState = WinGeom & { id: string; z: number };
 
 /**
  * When the phone layout applies: windows are placed by CSS alone and the
@@ -18,12 +17,11 @@ export type WinState = WinGeom & { id: string; z: number };
 export const PHONE_MEDIA_QUERY =
   '(max-width: 639px), (max-height: 500px) and (pointer: coarse)';
 
-export const MIN_W = 240;
-/** Same as the windows' `min-height` in retro.css, which wins over anything
- * smaller the manager sets. */
+/** Same as the windows' `min-width` and `min-height` in retro.css, which win
+ * over anything smaller the manager sets. */
+export const MIN_W = 260;
 export const MIN_H = 160;
 export const MAX_WINDOW_VH = 0.8;
-export const LEGACY_SHOW_WINDOW_W = 842;
 export const PRS_WINDOW_MAX_H = 720;
 export const PRS_WINDOW_ID = 'latest-prs';
 export const GRAPH_MAIN_X = 7;
@@ -200,23 +198,28 @@ export function clampCursor(next: number, length: number): number {
   return Math.max(0, Math.min(next, length - 1));
 }
 
-/** Re-fit a window into the viewport after a resize (show windows widen to
- * the article width when the viewport allows). Pure. */
-export function clampWinToViewport(
-  win: WinState,
+/**
+ * Fit a window into the viewport after a browser resize: the default geometry
+ * for that viewport, except for what the user chose by dragging the window. It
+ * moves back into view first, and shrinks only when it doesn't fit.
+ *
+ * Pass the geometry the user chose, not the one from the last call: a window
+ * squeezed into a small viewport has to come back when the viewport grows.
+ * Pure — unit-tested.
+ */
+export function fitToViewport(
+  defaults: WinGeom,
+  chosen: Partial<WinGeom>,
   vw: number,
   vh: number,
-): WinState {
-  const h = Math.min(win.h, maxWindowHeight(vh));
-  if (win.id.startsWith('show:') && vw >= 640 && win.w < 640) {
-    return { ...win, ...showGeom(vw, vh) };
-  }
-  const targetW =
-    win.id.startsWith('show:') && win.w >= LEGACY_SHOW_WINDOW_W
-      ? Math.max(win.w, showGeom(vw, vh).w)
-      : win.w;
-  const w = Math.max(MIN_W, Math.min(targetW, vw - win.x));
-  const x = Math.max(0, Math.min(win.x, vw - Math.min(w, 40)));
-  const y = Math.max(0, Math.min(win.y, vh - h));
-  return { ...win, x, y, w, h };
+): WinGeom {
+  const wanted = { ...defaults, ...chosen };
+  const w = Math.max(MIN_W, Math.min(wanted.w, vw));
+  const h = Math.max(MIN_H, Math.min(wanted.h, maxWindowHeight(vh)));
+  return {
+    x: Math.max(0, Math.min(wanted.x, vw - w)),
+    y: Math.max(0, Math.min(wanted.y, vh - h)),
+    w,
+    h,
+  };
 }

@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   DEFAULT_TERM_INSETS,
   MIN_H,
+  MIN_W,
   PHONE_MEDIA_QUERY,
   TERM_MAX_H,
   TERM_MIN_H,
@@ -48,8 +49,8 @@ test('the pre-hydration home window uses the same bands as termVerticalGeom', ()
   );
   assert.match(
     css.match(/\n\.retro-terminal-window \{([^}]*)\}/)[1],
-    new RegExp(`min-height: ${MIN_H}px;`),
-    'which is the min-height every window has',
+    new RegExp(`min-width: ${MIN_W}px;\\s+min-height: ${MIN_H}px;`),
+    'which is the min-height every window has, and the same smallest width',
   );
   assert.ok(
     rule.includes(
