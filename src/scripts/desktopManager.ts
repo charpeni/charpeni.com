@@ -637,6 +637,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       el.toggleAttribute('inert', hasMaximizedWindow);
     }
     syncTitle();
+    syncHeadings();
   }
 
   function toggleMaximize(win: Win, options?: { animate?: boolean }) {
@@ -747,6 +748,16 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       if (post) title = `${post.title} | Nicolas Charpentier`;
     }
     if (document.title !== title) document.title = title;
+  }
+
+  /** The page's H1 is the title of the window in front. */
+  function syncHeadings() {
+    const top = topWindow();
+    for (const win of state.windows) {
+      win.el
+        .querySelector('h1, h2')
+        ?.setAttribute('aria-level', win === top ? '1' : '2');
+    }
   }
 
   function syncUrl(mode: 'push' | 'replace') {
@@ -968,9 +979,14 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         return;
       }
     }
-    const win = buildFrame(id, windowTitle(id, posts));
+    const title = windowTitle(id, posts);
+    const win = buildFrame(id, title);
     win.hash = hash;
-    setBody(win.el, SKELETON);
+    // The window's heading until its content, which has its own, is there.
+    const heading = document.createElement('h1');
+    heading.className = 'sr-only';
+    heading.textContent = title;
+    setBody(win.el, heading, SKELETON);
     focus(win, { silentUrl: true });
     syncUrl('push');
     if (hash) history.replaceState({}, '', hash);
@@ -1008,6 +1024,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       const root = doc.querySelector('[data-window-content]');
       if (!root) throw new Error('malformed partial');
       setBody(win.el, document.adoptNode(root), statusHtml);
+      syncHeadings();
       restoreWindowFocus(win);
       // Let the page-level enhancers decorate the adopted content (copy
       // buttons, Giscus) — adopted DOM never ran its own scripts.
@@ -1020,8 +1037,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       win.el.dataset.error = '1';
       setBody(
         win.el,
+        heading,
         '<div class="retro-terminal-show-scroll"><div class="retro-terminal-show-meta">error: could not load — reopen to retry</div></div>',
       );
+      syncHeadings();
       restoreWindowFocus(win);
     }
   }
@@ -1056,7 +1075,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     body.className = 'retro-terminal-prs-window';
     body.innerHTML = `
       <div class="retro-terminal-prs-toolbar">
-        <span>latest open source contributions</span>
+        <h1>latest open source contributions</h1>
         <a href="https://prs.charpeni.com" target="_blank" rel="noopener noreferrer">Open latest PRs ↗</a>
       </div>
       <div class="retro-terminal-prs-list"><div class="retro-terminal-prs-message">Fetching recent pull requests...</div></div>`;

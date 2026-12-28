@@ -21,7 +21,7 @@ const { totals, years } = githubProfile;
 
 <div class="retro-terminal-gh-window">
     <div class="retro-terminal-prs-toolbar">
-      <span>$ gh contributions {githubProfile.login} --group-by=year --rank=stars</span>
+      <h1>$ gh contributions {githubProfile.login} --group-by=year --rank=stars</h1>
       <a
         href={`https://github.com/${githubProfile.login}`}
         target="_blank"
@@ -66,7 +66,7 @@ const { totals, years } = githubProfile;
                 />
               </div>
               <div class="retro-terminal-gh-body">
-                <h3 class="retro-terminal-gh-head">
+                <h2 class="retro-terminal-gh-head">
                   <span
                     class="retro-terminal-gh-tag"
                     style={`color:${accent}`}
@@ -83,7 +83,7 @@ const { totals, years } = githubProfile;
                   >
                     {monthSparkline(year.months)}
                   </span>
-                </h3>
+                </h2>
                 {year.domains.length > 0 && (
                   <div class="retro-terminal-gh-chips">
                     {year.domains.map((d) => (
