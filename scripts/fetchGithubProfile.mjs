@@ -109,10 +109,10 @@ async function fetchAllPrs() {
       const data = await rest(
         `/search/issues?q=author:${LOGIN}+type:pr+is:public+created:${year}-01-01..${year}-12-31&sort=created&order=asc&per_page=100&page=${page}`,
       );
-      if (data.incomplete_results) {
-        throw new Error(`GitHub timed out on the PRs of ${year}, try again`);
-      }
       total ??= data.total_count;
+      if (data.incomplete_results || data.total_count !== total) {
+        throw new Error(`Incomplete results for ${year}, try again`);
+      }
       for (const item of data.items) {
         found.set(item.id, {
           repo: item.repository_url.split('/repos/')[1],
