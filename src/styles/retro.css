@@ -73,6 +73,9 @@ html:not([data-reader]) {
 .retro-terminal-desktop {
   position: absolute;
   inset: 0;
+  /* The wallpaper ends on a whole cell, just past the edge. Clip it here: the
+   * shell's `hidden` would still let a #heading link scroll to it. */
+  overflow: clip;
   background-color: #f4ecd8;
   color: #2a2a2a;
   font-family:

@@ -1166,6 +1166,32 @@ check(
   (await wallpaperState()).paints.length === 0,
 );
 await wallpaper.emulateMedia({ media: null });
+// 418px isn't a whole number of cells, so the canvas is taller than that.
+await cdp.send('Emulation.setDeviceMetricsOverride', {
+  width: 1280,
+  height: 418,
+  deviceScaleFactor: 1,
+  mobile: false,
+});
+await wallpaper.goto(
+  `${BASE}/blog/protecting-against-compromised-packages-with-minimum-release-age#yarn-berry`,
+  { waitUntil: 'networkidle' },
+);
+check(
+  'wallpaper: a #heading link does not scroll the desktop to its overhang',
+  await wallpaper.evaluate(() => {
+    const shell = document.querySelector('.retro-terminal-shell');
+    const canvas = document.querySelector('.retro-terminal-wallpaper');
+    const { scrollTop } = document.querySelector(
+      '.retro-terminal-window--active .retro-terminal-show-scroll',
+    );
+    return (
+      canvas.offsetHeight > shell.clientHeight &&
+      scrollTop > 0 &&
+      shell.scrollTop === 0
+    );
+  }),
+);
 await wallpaperContext.addCookies([
   { name: 'retro-os', value: '0', url: BASE },
 ]);
