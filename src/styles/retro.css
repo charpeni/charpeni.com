@@ -1,8 +1,5 @@
-/* Retro OS terminal skin. The whole skin is scoped under
- * html:not([data-reader]) so reader mode un-applies it on the same DOM.
- * @keyframes are hoisted to top level (keyframe names are global and
- * @keyframes cannot legally nest inside a style rule). Source: the
- * original styles/retro.css from the Next.js site. */
+/* Retro OS terminal skin. Source: the original styles/retro.css from the
+ * Next.js site. */
 
 @keyframes retro-terminal-window-spawn {
   from {
@@ -56,7 +53,6 @@
   }
 }
 
-html:not([data-reader]) {
 /* Retro OS mode: cream-paper terminal.
  * Global styles for the Terminal variant when retro mode is active.
  */
@@ -1125,6 +1121,11 @@ html:not([data-reader]) {
 }
 
 /* git show window */
+.retro-terminal-show-actions {
+  /* For the phone layout. The others have the "c" key and the button in the
+     corner. */
+  display: none;
+}
 .retro-terminal-show-meta {
   color: #7a7160;
   margin: 0 0 10px;
@@ -1139,6 +1140,8 @@ html:not([data-reader]) {
   color: #2a2a2a;
   font-size: 15px;
   font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
   margin: 0 0 8px;
 }
 .retro-terminal-show-scroll {
@@ -1249,7 +1252,8 @@ html:not([data-reader]) {
   border: 0;
   border-radius: 0;
 }
-.retro-terminal-prose .sp-stack {
+/* Stronger than Sandpack's own rule, which would stack the two of them. */
+.retro-terminal-prose .sp-layout .sp-stack {
   min-width: 0;
 }
 .retro-terminal-prose .sp-code-editor,
@@ -1266,6 +1270,12 @@ html:not([data-reader]) {
   .retro-terminal-prose .sp-code-editor,
   .retro-terminal-prose .sp-preview-container {
     width: 100% !important;
+  }
+  /* Next to the code it grows from 0, below the code there is nothing to grow
+     into: use its own height, with room to scroll past it on short screens. */
+  .retro-terminal-prose .sp-layout > .sp-preview {
+    flex: none;
+    max-height: 70svh;
   }
 }
 .retro-terminal-prose :not(pre) > code {
@@ -1326,6 +1336,9 @@ html:not([data-reader]) {
 }
 .retro-terminal-prose pre.shiki span {
   color: var(--shiki-light) !important;
+}
+.retro-terminal-prose pre.twoslash .twoslash-popup-code {
+  font-size: 0.9em;
 }
 .retro-terminal-prose pre.twoslash {
   --twoslash-popup-bg: #f4ecd8;
@@ -1400,10 +1413,6 @@ html:not([data-reader]) {
 }
 .retro-terminal-prose strong {
   color: #2a2a2a;
-}
-.retro-terminal-prose .mdx-marker {
-  background: #ede4cc;
-  border-left-color: #b45309;
 }
 .retro-terminal-prose .rehype-code-title {
   margin-bottom: 0 !important;
@@ -1743,9 +1752,6 @@ html:not([data-reader]) {
     padding: 0 9px;
     font-size: 10px;
   }
-  .retro-terminal-exit--behind-reader {
-    display: none;
-  }
   .retro-terminal-shell,
   .retro-terminal-desktop {
     height: 100dvh;
@@ -1862,7 +1868,7 @@ html:not([data-reader]) {
   }
   .retro-terminal-desktop--empty .retro-terminal-footer-links {
     display: grid;
-    grid-template-columns: 1fr 1.25fr 0.8fr;
+    grid-template-columns: repeat(2, 1fr);
     align-items: stretch;
     gap: 6px;
     margin-bottom: 6px;
@@ -2035,14 +2041,12 @@ html:not([data-reader]) {
     padding-left: max(10px, env(safe-area-inset-left));
     padding-right: env(safe-area-inset-right);
   }
-  /* Stamp-style copy button. Explicit centering matters: the button
-     computes to display:flex here, which otherwise pins the label to the
-     box's top-left corner. */
-  .retro-terminal-copy-mobile {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    align-self: start;
+  /* Stamp-style buttons. */
+  .retro-terminal-show-actions {
+    display: grid;
+    gap: 8px;
+  }
+  .retro-terminal-show-actions button {
     min-width: 80px;
     min-height: 44px;
     padding: 0 12px;
@@ -2057,15 +2061,15 @@ html:not([data-reader]) {
     box-shadow: 2px 2px 0 rgba(122, 113, 96, 0.16);
     cursor: pointer;
   }
-  .retro-terminal-copy-mobile:hover,
-  .retro-terminal-copy-mobile:focus-visible {
+  .retro-terminal-show-actions button:hover,
+  .retro-terminal-show-actions button:focus-visible {
     background: #f7ead0;
   }
-  .retro-terminal-copy-mobile:active {
+  .retro-terminal-show-actions button:active {
     transform: translate(1px, 1px);
     box-shadow: none;
   }
-  .retro-terminal-copy-mobile:disabled {
+  .retro-terminal-show-actions button:disabled {
     cursor: wait;
     opacity: 0.65;
   }
@@ -2091,15 +2095,10 @@ html:not([data-reader]) {
   }
   /* The post window's footer duplicates the header's refs line and lists
      keyboard-only shortcuts — dead weight on touch. Drop it and give the
-     article the room; extra bottom padding keeps the last lines clear of
-     the floating reader-mode pill. */
+     article the room. */
   .retro-terminal-window[data-retro-window-id^='show:']
     .retro-terminal-status {
     display: none;
-  }
-  .retro-terminal-window[data-retro-window-id^='show:']
-    .retro-terminal-show-scroll {
-    padding-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
   }
   /* Legal/404 windows keep their one-line status but lose the esc/drag
      hints that don't exist on touch. */
@@ -2145,6 +2144,12 @@ html:not([data-reader]) {
     padding: 14px 16px 18px;
   }
 }
+/* A phone on its side has room for the four links of the footer in a row. */
+@media (min-width: 480px) and (max-height: 500px) and (pointer: coarse) {
+  .retro-terminal-desktop--empty .retro-terminal-footer-links {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
 
 @media (max-height: 500px) and (pointer: coarse) {
   .retro-terminal-profile--mobile-open {
@@ -2181,7 +2186,7 @@ html:not([data-reader]) {
   .retro-terminal-titlebar,
   .retro-terminal-window .retro-terminal-status,
   .retro-terminal-resize,
-  .retro-terminal-window--active .retro-terminal-copy-mobile,
+  .retro-terminal-window--active .retro-terminal-show-actions,
   .retro-terminal-prose .copy-code-button,
   .retro-terminal-comments {
     display: none;
@@ -2209,8 +2214,7 @@ html:not([data-reader]) {
     overflow: visible;
     background: none;
   }
-  /* The phone layout keeps room at the end for the reader-mode button, which
-   * could fill a last page with nothing on it. */
+  /* No space at the end: it could fill a last page with nothing on it. */
   .retro-terminal-window--active[data-retro-window-id]
     .retro-terminal-show-scroll {
     padding-bottom: 0;
@@ -2240,80 +2244,56 @@ html:not([data-reader]) {
   }
 }
 
-}
-
-/* Unscoped: the terminal trigger renders in the reader-mode header. */
-/* compact retro-mode trigger for the normal site header */
-.retro-mode-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
+/* Series stack (SeriesStack.astro): stamped paper note, with git-log-flavored
+ * rows. Global (not component-scoped) so window-manager-injected post content
+ * is styled on any page. */
+/* A rail down the left, one dot per post. The dot is
+ * anchored to the first line so wrapped titles keep it aligned. */
+.series-stack-list {
+  list-style: none;
+  margin: 0;
   padding: 0;
-  border: 0;
-  border-radius: 6px;
-  font-family: ui-monospace, 'SF Mono', 'Menlo', monospace;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.04em;
-  cursor: pointer;
-  transition:
-    background-color 200ms,
-    color 200ms,
-    text-shadow 200ms;
 }
-.retro-mode-trigger--normal {
-  background: transparent;
-  color: #9ca3af;
+.series-stack-item {
+  position: relative;
+  padding: 4px 0 4px 24px;
 }
-:is(.dark .retro-mode-trigger--normal) {
-  background: transparent;
-  color: #6b7280;
+.series-stack-item::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
 }
-.retro-mode-trigger--normal:hover {
-  color: #b45309;
-  background: rgba(180, 83, 9, 0.06);
-  text-shadow: 0 0 8px rgba(180, 83, 9, 0.24);
+.series-stack-item:first-child::before {
+  top: 14px;
 }
-.retro-mode-trigger--retro {
-  border: 1px solid #2a2a2a;
-  background: #fbf6e9;
-  color: #b45309;
+.series-stack-item:last-child::before {
+  bottom: auto;
+  height: 14px;
 }
-.retro-mode-trigger--retro:hover {
-  background: #f7ead0;
+.series-stack-item::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 9px;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  border: 2px solid transparent;
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  .retro-mode-trigger--normal {
-    animation: retro-mode-trigger-glow 4.8s ease-in-out infinite;
-  }
+.series-stack-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
 }
-
-@keyframes retro-mode-trigger-glow {
-  0%,
-  58% {
-    color: #9ca3af;
-    text-shadow: none;
-  }
-  68% {
-    color: #b45309;
-    text-shadow: 0 0 8px rgba(180, 83, 9, 0.28);
-  }
-  82%,
-  100% {
-    color: #9ca3af;
-    text-shadow: none;
-  }
+.series-stack-part {
+  white-space: nowrap;
 }
-
-/* Series stack (SeriesStack.astro): stamped paper note + stacked-PRs rail.
- * Global (not component-scoped) so window-manager-injected post content is
- * styled on any page — same reason the rest of the window skin lives here. */
-/* Retro OS mode: stamped paper note (mirrors the callout treatment in
- * retro.css) with git-log-flavored rows. */
-html:not([data-reader]) .series-stack {
+.series-stack {
   position: relative;
   margin: 22px 0 1.85em;
   padding: 22px 18px 12px;
@@ -2322,7 +2302,7 @@ html:not([data-reader]) .series-stack {
   background: #fbf6e9;
   box-shadow: 3px 4px 0 rgba(122, 113, 96, 0.16);
 }
-html:not([data-reader]) .series-stack-stamp {
+.series-stack-stamp {
   position: absolute;
   top: -12px;
   left: 12px;
@@ -2341,81 +2321,81 @@ html:not([data-reader]) .series-stack-stamp {
   transform: rotate(-0.6deg);
   box-shadow: 1px 2px 0 rgba(122, 113, 96, 0.12);
 }
-html:not([data-reader]) .series-stack-stamp::before {
+.series-stack-stamp::before {
   content: '[';
   margin-right: 3px;
   opacity: 0.52;
 }
-html:not([data-reader]) .series-stack-stamp::after {
+.series-stack-stamp::after {
   content: ']';
   margin-left: 3px;
   opacity: 0.52;
 }
-html:not([data-reader]) .series-stack-name {
+.series-stack-name {
   font-family: ui-monospace, 'SF Mono', 'Menlo', monospace;
   font-size: 15px;
   font-weight: 700;
   color: #3f3a32;
 }
-html:not([data-reader]) .series-stack-part {
+.series-stack-part {
   font-family: ui-monospace, 'SF Mono', 'Menlo', monospace;
   font-size: 12px;
   color: #7a7160;
 }
-html:not([data-reader]) .series-stack-list {
+.series-stack-list {
   font-family: ui-monospace, 'SF Mono', 'Menlo', monospace;
   font-size: 13.5px;
   color: #3f3a32;
 }
-html:not([data-reader]) .series-stack-item::before {
+.series-stack-item::before {
   background: rgba(122, 113, 96, 0.38);
 }
-html:not([data-reader]) .series-stack-done::after {
+.series-stack-done::after {
   background: #7a7160;
   border-color: #7a7160;
 }
-html:not([data-reader]) .series-stack-current::after {
+.series-stack-current::after {
   background: #3b6db8;
   border-color: #3b6db8;
   box-shadow: 0 0 0 3px rgba(59, 109, 184, 0.18);
 }
-html:not([data-reader]) .series-stack-upcoming::after {
+.series-stack-upcoming::after {
   background: #fbf6e9;
   border-color: #7a7160;
 }
-html:not([data-reader]) .series-stack-num {
+.series-stack-num {
   margin-right: 4px;
   color: #7a7160;
 }
-html:not([data-reader]) .series-stack-base::after {
+.series-stack-base::after {
   background: rgba(122, 113, 96, 0.55);
   border-color: rgba(122, 113, 96, 0.55);
 }
-html:not([data-reader]) .series-stack-main {
+.series-stack-main {
   color: #7a7160;
 }
-html:not([data-reader]) .series-stack-head {
+.series-stack-head {
   margin-right: 4px;
   font-weight: 700;
   color: #3b6db8;
 }
-html:not([data-reader]) a.series-stack-title {
+a.series-stack-title {
   color: #3f3a32;
   text-decoration: underline;
   text-decoration-color: rgba(122, 113, 96, 0.55);
   text-underline-offset: 2px;
 }
-html:not([data-reader]) a.series-stack-title:hover {
+a.series-stack-title:hover {
   color: #1c1913;
   text-decoration-color: currentColor;
 }
-html:not([data-reader]) .series-stack-current .series-stack-title {
+.series-stack-current .series-stack-title {
   font-weight: 700;
 }
 
 /* Mermaid gitGraph diagrams on cream paper: the window's background behind
- * hollow commits, and main in the skin's ink instead of reader gray. */
-html:not([data-reader]) .mermaid-diagram {
+ * hollow commits, and main in the skin's ink. */
+.mermaid-diagram {
   --mermaid-bg: #fbf6e9;
   --mermaid-guide: rgba(122, 113, 96, 0.38);
   --mermaid-label: #fbf6e9;
@@ -2425,8 +2405,8 @@ html:not([data-reader]) .mermaid-diagram {
 /* <LockfileVisibility /> on cream paper: square corners, the skin's ink
  * border and offset shadow, a "$ cat source"-style head bar, and the active
  * tab in the titlebar orange. Structure and motion live in app.css. */
-html:not([data-reader]) .fragment-demo,
-html:not([data-reader]) .lockfile-vis {
+.fragment-demo,
+.lockfile-vis {
   --lv-surface: #fbf6e9;
   --lv-head-bg: #f4ecd8;
   --lv-border: #2a2a2a;
@@ -2449,6 +2429,6 @@ html:not([data-reader]) .lockfile-vis {
   --lv-shadow: 2px 3px 0 rgba(122, 113, 96, 0.16);
   --lv-font: inherit;
 }
-html:not([data-reader]) .lockfile-vis .lv-redact {
+.lockfile-vis .lv-redact {
   border-radius: 0;
 }

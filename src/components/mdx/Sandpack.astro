@@ -25,7 +25,7 @@ const height = typeof props.height === 'number' ? props.height : 400;
   <SandpackReact client:only="react" {...props}>
     <div
       slot="fallback"
-      class="bg-gray-100 dark:bg-gray-800 rounded-lg p-8 text-center"
+      class="bg-gray-100 rounded-lg p-8 text-center"
       style={`min-height:${height}px`}
     >
       Loading code editor...

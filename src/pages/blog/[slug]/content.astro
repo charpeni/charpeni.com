@@ -1,6 +1,7 @@
 ---
 import { getCollection, render } from 'astro:content';
 
+import PostActions from '@/components/desktop/PostActions.astro';
 import { mdxComponents } from '@/components/mdx';
 import Comments from '@/components/reader/Comments.astro';
 import SeriesStack from '@/components/SeriesStack.astro';
@@ -41,11 +42,7 @@ const metaAfter =
           href="mailto:blog@nicolascharpentier.com"
           >blog@nicolascharpentier.com</a
         >{metaAfter}</div>
-      <button
-        type="button"
-        class="retro-terminal-copy-mobile"
-        data-copy-markdown={post.id}>Copy</button
-      >
+      <PostActions slug={post.id} />
     </div>
     <h1 class="retro-terminal-show-title">{post.data.title}</h1>
     {
@@ -69,7 +66,7 @@ const metaAfter =
       <Content components={mdxComponents} />
     </div>
     <div class="retro-terminal-comments">
-      <div class="retro-terminal-comments-title retro-only">comments</div>
+      <div class="retro-terminal-comments-title">comments</div>
       <Comments title={post.data.title} />
     </div>
   </div>

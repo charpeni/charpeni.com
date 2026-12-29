@@ -87,24 +87,25 @@ type Win = {
 function winTitleId(id: string): string {
   return `wintitle-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 }
-/** A window is a stop on the Tab key, announced by its title bar. */
-function setDialogRole(el: HTMLElement, id: string) {
+/** A window is a stop on the Tab key, announced by its title bar. The term is
+ * always there, and the others come and go. */
+function setWindowRole(el: HTMLElement, id: string) {
   el.tabIndex = 0;
-  el.setAttribute('role', 'dialog');
+  el.setAttribute('role', id === 'term' ? 'region' : 'dialog');
   el.setAttribute('aria-roledescription', 'Window');
   el.setAttribute('aria-labelledby', winTitleId(id));
 }
 function frameTitlebar(id: string, title: string): string {
   const t = escapeHtml(title);
   return `
-    <div class="retro-terminal-titlebar retro-only">
+    <div class="retro-terminal-titlebar">
       <span class="retro-terminal-dots" aria-hidden="true"><span class="retro-terminal-dot"></span><span class="retro-terminal-dot"></span><span class="retro-terminal-dot"></span></span>
       <span class="retro-terminal-title-text" id="${winTitleId(id)}">${t}</span>
       <button class="retro-terminal-close" aria-label="Close ${t}">×</button>
     </div>`;
 }
 const FRAME_RESIZE =
-  '<div class="retro-terminal-resize retro-only" aria-hidden="true">◢</div>';
+  '<div class="retro-terminal-resize" aria-hidden="true">◢</div>';
 
 function escapeHtml(s: string): string {
   return s.replace(
@@ -924,8 +925,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   function registerServerWindow(el: HTMLElement): Win {
     const id = el.dataset.retroWindowId ?? '';
     const kind = kindOf(id);
-    // Served as the page's main content, for the modes without windows.
-    if (kind === 'show') setDialogRole(el, id);
+    // The active one is served as the page itself: see Window.astro.
+    setWindowRole(el, id);
     const initialGeom = defaultGeom(id);
     // The term window is home: it must never load maximized, or it would
     // cover the About panel on first paint. Post windows still restore the
@@ -956,7 +957,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const el = document.createElement('div');
     el.className = 'retro-terminal-window';
     el.dataset.retroWindowId = id;
-    setDialogRole(el, id);
+    setWindowRole(el, id);
     el.innerHTML = frameTitlebar(id, title) + FRAME_RESIZE;
     const readerBtn = desktopEl.querySelector('[data-reader-mode]');
     desktopEl.insertBefore(el, readerBtn);
@@ -1054,7 +1055,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     void openPartialWindow(
       `show:${slug}`,
       `/blog/${slug}/content`,
-      `<div class="retro-terminal-status retro-only"><span>branch <b>${branch ? `refs/heads/${branch}` : 'main'}</b></span><span class="retro-terminal-status-hint" data-show-status-hint aria-live="polite">c copy markdown · esc close</span></div>`,
+      `<div class="retro-terminal-status"><span>branch <b>${branch ? `refs/heads/${branch}` : 'main'}</b></span><span class="retro-terminal-status-hint" data-show-status-hint aria-live="polite">c copy markdown · esc close</span></div>`,
       hash,
     );
   }
@@ -1063,7 +1064,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     void openPartialWindow(
       `legal:${variant}`,
       `/partials/legal-${variant}`,
-      `<div class="retro-terminal-status retro-only"><span><b>${variant}</b></span><span class="retro-terminal-status-hint">esc close · drag ◢ to resize</span></div>`,
+      `<div class="retro-terminal-status"><span><b>${variant}</b></span><span class="retro-terminal-status-hint">esc close · drag ◢ to resize</span></div>`,
     );
   }
 
@@ -1124,7 +1125,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     void openPartialWindow(
       GITHUB_ID,
       '/partials/github-profile',
-      '<div class="retro-terminal-status retro-only"><span><b>contributions</b> · by year</span><span class="retro-terminal-status-hint">esc close · drag ◢ to resize</span></div>',
+      '<div class="retro-terminal-status"><span><b>contributions</b> · by year</span><span class="retro-terminal-status-hint">esc close · drag ◢ to resize</span></div>',
     );
   }
 
@@ -1140,7 +1141,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (existing) return;
     const launcher = document.createElement('button');
     launcher.type = 'button';
-    launcher.className = 'retro-terminal-launcher retro-only';
+    launcher.className = 'retro-terminal-launcher';
     launcher.setAttribute('aria-label', 'Open blog archive terminal');
     launcher.innerHTML = `
       <span class="retro-terminal-launcher-glyph" aria-hidden="true">
@@ -1380,7 +1381,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       return;
     }
 
-    if (target.closest('[data-reader-mode]')) {
+    if (target.closest('[form="reader-mode"]')) {
+      event.preventDefault();
       // The page that comes next is the one in the address.
       const win = state.windows.find((w) => w.url === location.pathname);
       const scroller = win && scrollerOf(win);
@@ -1799,6 +1801,6 @@ function playAgentIntro(desktopEl: HTMLElement) {
   );
 }
 
-if (desktop && shell && document.documentElement.dataset.reader !== 'true') {
+if (desktop && shell) {
   init(desktop, shell);
 }

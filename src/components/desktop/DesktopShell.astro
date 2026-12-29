@@ -1,4 +1,5 @@
 ---
+import PostActions from '@/components/desktop/PostActions.astro';
 import TermLog from '@/components/desktop/TermLog.astro';
 import Window from '@/components/desktop/Window.astro';
 import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
@@ -21,9 +22,7 @@ import type { LegalWindowVariant, TermPost } from '@/utils/retro';
  * The server-rendered terminal desktop — DEFAULT presentation of every page.
  * DOM structure and class names mirror the old client-only RetroTerminal.tsx
  * (see styles/retro.css); the DesktopManager island adopts these nodes and
- * adds behavior. Reader mode (html[data-reader]) un-applies the entire skin
- * and hides `.retro-only` chrome, letting the focused window's content flow
- * as a plain document.
+ * adds behavior. Reader mode has pages of its own, in src/pages/reader.
  */
 
 type Focused =
@@ -78,7 +77,7 @@ const legalTitles: Record<LegalWindowVariant, string> = {
 };
 
 // The profile icons render at 36/58 CSS px, so they reuse the same WebP
-// variant the reader-mode avatar already requests rather than the 664px
+// variants as posts rather than the 664px
 // source (~88KB) — without a srcset the browser has only the original to
 // pick from, and it downloads it on every page.
 const AVATAR = '/static/images/nicolas_charpentier.jpeg';
@@ -91,17 +90,22 @@ const termFitW = termFitWidth(posts);
 ---
 
 <div class="retro-terminal-shell" data-desktop-shell>
-  <div class="retro-terminal-desktop">
+  <div
+    class:list={[
+      'retro-terminal-desktop',
+      focused === 'show' && 'retro-terminal-desktop--show-active',
+    ]}
+  >
     {/* Mountains drawn from the contribution history by desktopWallpaper.ts. */}
     <canvas
-      class="retro-terminal-wallpaper retro-only"
+      class="retro-terminal-wallpaper"
       aria-hidden="true"
       data-months={JSON.stringify(ghMonths(githubProfile))}></canvas>
-    <div class="retro-terminal-crt retro-only" aria-hidden="true"></div>
+    <div class="retro-terminal-crt" aria-hidden="true"></div>
 
     <button
       type="button"
-      class="retro-terminal-profile-toggle retro-only"
+      class="retro-terminal-profile-toggle"
       aria-expanded="false"
       aria-controls="retro-mobile-profile"
       data-profile-toggle
@@ -128,7 +132,7 @@ const termFitW = termFitWidth(posts);
     </button>
 
     <div
-      class="retro-terminal-profile-icon retro-only"
+      class="retro-terminal-profile-icon"
       aria-label="Profile picture for Nicolas Charpentier"
     >
       <div class="retro-terminal-profile-icon-glyph" aria-hidden="true">
@@ -147,7 +151,7 @@ const termFitW = termFitWidth(posts);
 
     <aside
       id="retro-mobile-profile"
-      class="retro-terminal-profile retro-only"
+      class="retro-terminal-profile"
       aria-label="About Nicolas Charpentier"
     >
       <div class="retro-terminal-profile-name">
@@ -200,7 +204,7 @@ const termFitW = termFitWidth(posts);
       </div>
     </aside>
 
-    <footer class="retro-terminal-footer retro-only">
+    <footer class="retro-terminal-footer">
       <div class="retro-terminal-footer-links">
         <a href="/contact" data-open-legal="contact">Contact</a>
         <span aria-hidden="true">|</span>
@@ -217,12 +221,11 @@ const termFitW = termFitWidth(posts);
       <div>© 2021-present Nicolas Charpentier. All Rights Reserved.</div>
     </footer>
 
-    <div class="retro-only" data-window-host>
+    <div data-window-host>
       <Window
         id="term"
         title={windowTitle('term', posts)}
         active={focused === 'term'}
-        role="region"
         style={`--retro-term-fit-w: ${termFitW}px`}
       >
         <TermLog
@@ -255,9 +258,9 @@ const termFitW = termFitWidth(posts);
 
     {
       focused === 'show' && post && (
-        <Window id={`show:${post.slug}`} title={windowTitle(`show:${post.slug}`, posts)} active role="main">
+        <Window id={`show:${post.slug}`} title={windowTitle(`show:${post.slug}`, posts)} active>
           <div class="retro-terminal-show-scroll">
-            <div class="retro-terminal-show-header retro-only">
+            <div class="retro-terminal-show-header">
               <div class="retro-terminal-show-meta">
                 {showMetaBefore}
                 <a href="mailto:blog@nicolascharpentier.com">
@@ -265,22 +268,13 @@ const termFitW = termFitWidth(posts);
                 </a>
                 {showMetaAfter}
               </div>
-              <button
-                type="button"
-                class="retro-terminal-copy-mobile"
-                data-copy-markdown={post.slug}
-              >
-                Copy
-              </button>
+              <PostActions slug={post.slug} />
             </div>
             <slot name="article" />
             <slot name="comments" />
           </div>
-          {/* `retro-only`: unlike the other windows, the show window's
-              content flows as the page in reader mode, so its status bar
-              would otherwise print as raw text under the comments. Matches
-              the client-built status in desktopManager's openShow(). */}
-          <div class="retro-terminal-status retro-only" slot="status">
+          {/* Matches the client-built status in desktopManager's openShow(). */}
+          <div class="retro-terminal-status" slot="status">
             <span>
               branch{' '}
               <b>{showBranch ? `refs/heads/${showBranch}` : 'main'}</b>
@@ -305,7 +299,7 @@ const termFitW = termFitWidth(posts);
           active
         >
           <div class="retro-terminal-legal-window">
-            <h1 class="retro-terminal-legal-title retro-only">
+            <h1 class="retro-terminal-legal-title">
               {legalTitles[legalVariant]}
             </h1>
             <div class="retro-terminal-legal-content">
@@ -364,6 +358,13 @@ const termFitW = termFitWidth(posts);
                 file known to the archive.
               </p>
               <p>The object may have moved, or it never existed.</p>
+              {/* Also for AI agents, which read the HTML. */}
+              <p>
+                <strong>hint:</strong> every post is in <a href="/llms.txt"
+                  >/llms.txt</a>, <a href="/sitemap-index.xml"
+                  >/sitemap-index.xml</a> and <a href="/blog/rss.xml"
+                  >/blog/rss.xml</a>.
+              </p>
               <a href="/" class="retro-terminal-not-found-link">
                 cd / <span aria-hidden="true">→</span>
               </a>
@@ -379,10 +380,22 @@ const termFitW = termFitWidth(posts);
       )
     }
 
+    {/* A form, so that the switch works without JavaScript: the worker answers
+        with the cookie. With it, desktopManager.ts also keeps the place.
+        A missing page has nothing to switch, so that goes to the home page. */}
+    <form
+      id="reader-mode"
+      method="post"
+      action={focused === 'not-found' ? '/' : undefined}
+    >
+    </form>
     <button
-      class="retro-toggle retro-toggle--retro retro-terminal-exit retro-only"
+      class="retro-toggle retro-toggle--retro retro-terminal-exit"
       aria-label="Switch to reader mode"
       data-reader-mode
+      form="reader-mode"
+      name="mode"
+      value="reader"
     >
       <span class="retro-toggle-dot"></span>READER MODE
     </button>

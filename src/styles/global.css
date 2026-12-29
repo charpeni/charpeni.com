@@ -6,26 +6,6 @@
   font-display: swap;
 }
 
-@font-face {
-  font-family: 'Fixel Text';
-  font-style: normal;
-  font-weight: 700;
-  src: url(/fonts/FixelText-ExtraBold.woff2) format('woff2');
-  font-display: swap;
-}
-
-@font-face {
-  font-family: 'Fixel Text';
-  font-style: normal;
-  font-weight: 900;
-  src: url(/fonts/FixelText-Black.woff2) format('woff2');
-  font-display: swap;
-}
-
-@theme {
-  --font-sans: 'Fixel Text', sans-serif;
-}
-
 @keyframes fadeIn {
   0% {
     opacity: 0;
@@ -35,47 +15,16 @@
   }
 }
 
-@keyframes glow-yellow {
-  0%,
-  100% {
-    background-position: 0% 50%;
-    filter: brightness(1);
-  }
-  50% {
-    background-position: 100% 50%;
-    filter: brightness(var(--glow));
-  }
-}
-
-.glow-yellow-text {
-  --glow: 0.85;
-  background: linear-gradient(90deg, #a16207, #b45309, #c2410c);
-  background-size: 200% 200%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: glow-yellow 4s ease-in-out infinite;
-}
-
-.dark .glow-yellow-text {
-  --glow: 1.3;
-  background-image: linear-gradient(90deg, #fbbf24, #f59e0b, #d97706);
-}
-
 ::selection {
   background-color: #47a3f3;
   color: #fefefe;
 }
 
 html {
+  /* Also the switch for `light-dark()`, which the build turns into variables. */
+  color-scheme: light;
   min-width: 360px;
   scroll-behavior: smooth;
-}
-
-#__next {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
 }
 
 .prose img {
@@ -99,17 +48,13 @@ pre {
 }
 
 .rehype-code-title {
-  @apply text-gray-800 dark:text-gray-200 px-5 py-3 border border-b-0 border-gray-200 dark:border-gray-700 rounded-t bg-gray-200 dark:bg-gray-800 text-sm font-mono font-bold;
+  @apply text-gray-800 px-5 py-3 border border-b-0 border-gray-200 rounded-t bg-gray-200 text-sm font-mono font-bold;
   margin-bottom: -0.5em !important;
 }
 
 .rehype-code-title + pre,
 .rehype-code-title + .code-block pre {
   @apply mt-0 rounded-t-none;
-}
-
-.mdx-marker {
-  @apply block -mx-4 px-4 bg-gray-100 dark:bg-gray-800 border-l-4 border-blue-500;
 }
 
 table {

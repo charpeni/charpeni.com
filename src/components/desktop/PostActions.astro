@@ -1,0 +1,18 @@
+---
+/**
+ * The buttons of a post in the phone layout, where nothing floats over the
+ * text. DesktopShell.astro has the form of the second one.
+ */
+type Props = { slug: string };
+const { slug } = Astro.props;
+---
+
+<div class="retro-terminal-show-actions">
+  <button type="button" data-copy-markdown={slug}>Copy</button>
+  <button
+    aria-label="Switch to reader mode"
+    form="reader-mode"
+    name="mode"
+    value="reader">Reader</button
+  >
+</div>

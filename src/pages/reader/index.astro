@@ -1,0 +1,40 @@
+---
+import { getCollection } from 'astro:content';
+
+import PostList from '@/components/reader/PostList.astro';
+import ReaderLayout from '@/layouts/ReaderLayout.astro';
+import { SITE_URL, sortByPublishedAt } from '@/utils/postMeta';
+
+const posts = sortByPublishedAt(await getCollection('posts'));
+---
+
+<ReaderLayout
+  title="Nicolas Charpentier — Frontend Infrastructure & Developer Tooling"
+  description="Software Engineer focused on frontend infrastructure and developer tooling. I write about TypeScript, React, React Native, GraphQL, Apollo Client, CI/CD, and shipping reliable code."
+  markdownUrl={`${SITE_URL}/index.md`}
+>
+  <h1>Nicolas Charpentier</h1>
+  <p>
+    I'm a Software Engineer doing the "backend" work of the frontend:
+    architecture, tooling, and infrastructure. I specialize in TypeScript, React
+    Native, React, GraphQL, and CI/CD.
+  </p>
+  <p>
+    I'm an open source enthusiast who loves removing friction from the developer
+    experience, hunting down performance issues, and sharing what I find along
+    the way. Currently working at <a href="https://shortcut.com">Shortcut</a>, on{' '}
+    <a href="https://korey.ai">Korey.ai</a>.
+  </p>
+  <p class="links">
+    <a href="https://github.com/charpeni">GitHub</a>
+    <a href="https://bsky.app/profile/charpeni.bsky.social">Bluesky</a>
+    <a href="https://x.com/charpeni_">X</a>
+    <a href="https://www.linkedin.com/in/charpeni/"
+      >LinkedIn</a
+    >
+    <a href="mailto:blog@nicolascharpentier.com">Email</a>
+    <a href="/blog/rss.xml">RSS</a>
+    <a href="/contributions">Contributions</a>
+  </p>
+  <PostList posts={posts} />
+</ReaderLayout>
