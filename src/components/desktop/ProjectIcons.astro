@@ -8,9 +8,10 @@ import type { ProjectPackage } from '@/data/projects';
 import type { TermPost } from '@/utils/retro';
 
 /**
- * The projects on the desktop, under profile.txt, and in the About panel on
- * phones. Each icon is a link to the project. desktopManager.ts opens a plain
- * click as a window instead, with the content of the matching template.
+ * The projects on the desktop, under profile.txt. On phones the windows cover
+ * the whole desktop, so the icons show once they are closed. Each icon is a
+ * link to the project. desktopManager.ts opens a plain click as a window
+ * instead, with the content of the matching template.
  */
 type Props = { posts: TermPost[] };
 

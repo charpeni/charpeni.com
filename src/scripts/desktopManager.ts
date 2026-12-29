@@ -717,7 +717,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     );
     ensureLauncher();
     for (const el of desktopEl.querySelectorAll<HTMLElement>(
-      '.retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-profile-icon, .retro-terminal-footer, .retro-terminal-launcher, [data-reader-mode]',
+      '.retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-profile-icon, .retro-terminal-projects, .retro-terminal-footer, .retro-terminal-launcher, [data-reader-mode]',
     )) {
       el.toggleAttribute('inert', hasMaximizedWindow);
     }
@@ -858,7 +858,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
    */
   function skipCoveredLinks() {
     for (const link of desktopEl.querySelectorAll<HTMLElement>(
-      '.retro-terminal-profile a, .retro-terminal-footer a',
+      '.retro-terminal-profile a, .retro-terminal-projects a, .retro-terminal-footer a',
     )) {
       if (isCovered(link)) link.tabIndex = -1;
       else link.removeAttribute('tabindex');

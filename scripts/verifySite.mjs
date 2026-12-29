@@ -924,30 +924,76 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
     back,
   );
 
-  // On its side, a phone has to scroll the About panel to show the icons.
-  const sideways = await browser.newContext({
-    viewport: { width: 844, height: 390 },
-    hasTouch: true,
-    isMobile: true,
-  });
-  const lying = await sideways.newPage();
-  await lying.goto(BASE);
-  await lying.waitForFunction(() => window.__osReady === true);
-  await lying.tap('[data-profile-toggle]');
-  const reached = [];
-  for (let i = 0; i < 20; i++) {
-    await lying.keyboard.press('Tab');
-    const id = await lying.evaluate(
-      () => document.activeElement.dataset.openProject,
-    );
-    if (id) reached.push(id);
-  }
-  check(
-    'the Tab key reaches the project icons on a phone on its side',
-    reached.length > 0 && reached.length === (await lying.locator(icons).count()),
-    reached.join(', '),
+  // On phones, the windows cover the desktop, and the icons with it.
+  const phoneProblems = [];
+  await Promise.all(
+    [
+      [390, 844],
+      [360, 640],
+      [375, 553],
+      [844, 390],
+      [667, 320],
+    ].map(async ([width, height]) => {
+      const phoneContext = await browser.newContext({
+        viewport: { width, height },
+        hasTouch: true,
+        isMobile: true,
+      });
+      const phone = await phoneContext.newPage();
+      const report = (problem) =>
+        phoneProblems.push(`${width}x${height}: ${problem}`);
+      phone.setDefaultTimeout(5_000);
+      try {
+      await phone.goto(BASE);
+      await phone.waitForFunction(() => window.__osReady === true);
+      if (await phone.locator(icons).first().isVisible()) {
+        report('icons beside an open window');
+      }
+      await phone.tap('.retro-terminal-window--active .retro-terminal-close');
+      await phone.locator(icons).first().waitFor();
+      const overlaps = await phone.locator(icons).evaluateAll((all) => {
+        const others = document.querySelectorAll(
+          '.retro-terminal-launcher-glyph, .retro-terminal-launcher-label, .retro-terminal-footer, .retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-exit',
+        );
+        return all.flatMap((icon) => {
+          const box = icon.getBoundingClientRect();
+          const found = [...others]
+            .filter((other) => {
+              const rect = other.getBoundingClientRect();
+              return (
+                rect.width > 0 &&
+                rect.left < box.right &&
+                rect.right > box.left &&
+                rect.top < box.bottom &&
+                rect.bottom > box.top
+              );
+            })
+            .map((other) => `overlaps ${other.className}`);
+          if (box.width < 44 || box.height < 44) found.push('is small');
+          if (box.left < 0 || box.right > innerWidth) found.push('is cut off');
+          return found.map((problem) => `${icon.dataset.openProject} ${problem}`);
+        });
+      });
+      overlaps.forEach(report);
+      await phone.tap('[data-open-project="bilan"]');
+      await phone.tap(
+        '[data-retro-window-id="project:bilan"] .retro-terminal-close',
+      );
+      const focused = await phone.evaluate(
+        () => document.activeElement.dataset.openProject,
+      );
+      if (focused !== 'bilan') report(`the focus went to ${focused}`);
+      } catch (error) {
+        report(error.message.split('\n')[0]);
+      }
+      await phoneContext.close();
+    }),
   );
-  await sideways.close();
+  check(
+    'on phones, the project icons are on the desktop, behind the windows',
+    phoneProblems.length === 0,
+    phoneProblems.join(', '),
+  );
 
   // Whether or not the page still comes with a badge.
   await desk.clock.setFixedTime(new Date('2100-01-01'));
