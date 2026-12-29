@@ -1463,12 +1463,12 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
 {
   const path =
     '/blog/protecting-against-compromised-packages-with-minimum-release-age';
-  const openHalfway = async () => {
+  const openHalfway = async (hash = '') => {
     const leaveContext = await browser.newContext({
       viewport: { width: 1400, height: 900 },
     });
     const tab = await leaveContext.newPage();
-    await tab.goto(`${BASE}${path}`);
+    await tab.goto(`${BASE}${path}${hash}`);
     await tab.waitForFunction(() => window.__osReady === true);
     await tab.$eval('.retro-terminal-show-scroll', (el) => {
       el.scrollTop = el.scrollHeight / 2;
@@ -1501,9 +1501,7 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
       .catch(() => {});
     await tab.waitForTimeout(100);
     if (next === 'heading') {
-      await tab.evaluate(() => {
-        location.hash = 'bun';
-      });
+      await tab.dispatchEvent('#bun a', 'click');
       release();
       await tab.waitForLoadState('load');
       await tab.waitForTimeout(1000);
@@ -1547,7 +1545,7 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
   // stored is no longer the right one.
   const landings = {};
   for (const next of ['a later visit', 'a switch from the title']) {
-    const cancelled = await openHalfway();
+    const cancelled = await openHalfway('#npm');
     await cancelled.route(
       `**${path}`,
       (route) => route.fulfill({ status: 204 }),
@@ -1556,7 +1554,9 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
     await cancelled.click('[data-reader-mode]');
     await cancelled.waitForTimeout(300);
     const isCancelled = await cancelled.evaluate(
-      () => document.documentElement.dataset.reader !== 'true',
+      () =>
+        document.documentElement.dataset.reader !== 'true' &&
+        location.hash === '#npm',
     );
     if (next === 'a later visit') {
       await cancelled.goto(`${BASE}${path}?from=bookmark`);
