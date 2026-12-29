@@ -3,6 +3,7 @@ import '@shikijs/twoslash/style-rich.css';
 import 'rehype-callouts/theme/obsidian';
 
 import Enhancer from '@/components/Enhancer.astro';
+import ModeCheck from '@/components/ModeCheck.astro';
 import { getImageMeta, SITE_URL } from '@/utils/postMeta';
 import { personLd, websiteLd } from '@/utils/structuredData';
 import '@/styles/app.css';
@@ -59,78 +60,7 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    {/*
-      Pre-paint mode gate. The terminal desktop is the server-rendered
-      default; the `retro-os` cookie's `0` value opts into reader mode.
-      Legacy `?retro=1` deep links re-enter terminal mode and strip the
-      param (RetroModeContext.tsx parity). Reader dark mode follows the old
-      next-themes `theme` localStorage key ('class' strategy).
-    */}
-    <script is:inline>
-      (function () {
-        var params = new URLSearchParams(location.search);
-        var retroParam = params.get('retro');
-        if (retroParam === '1' || retroParam === 'true') {
-          document.cookie =
-            'retro-os=1; path=/; max-age=31536000; samesite=lax';
-          params.delete('retro');
-          var search = params.toString();
-          history.replaceState(
-            history.state,
-            '',
-            location.pathname + (search ? '?' + search : '') + location.hash,
-          );
-        }
-        var match = document.cookie.match(/(?:^|; )retro-os=([^;]*)/);
-        if (match && match[1] === '0') {
-          document.documentElement.dataset.reader = 'true';
-          // Fixel is a reader-mode-only typeface: the terminal skin renders
-          // everything in system monospace, and the reader scaffolding is
-          // `display:none` there, so the browser never requests a weight on
-          // its own. Static <link rel=preload> in the head would therefore
-          // pull the whole family for *every* visitor to fetch nothing they
-          // can see. The HTML is mode-agnostic and edge-cached, so the
-          // preload can't be server-rendered per mode — inject it here, still
-          // pre-paint, for the visitors who actually render Fixel.
-          ['Regular', 'ExtraBold'].forEach(function (weight) {
-            var link = document.createElement('link');
-            link.rel = 'preload';
-            link.as = 'font';
-            link.type = 'font/woff2';
-            link.crossOrigin = 'anonymous';
-            link.href = '/fonts/FixelText-' + weight + '.woff2';
-            document.head.appendChild(link);
-          });
-          var theme = null;
-          try {
-            theme = localStorage.getItem('theme');
-          } catch (e) {}
-          var dark =
-            theme === 'dark' ||
-            ((theme === null || theme === 'system') &&
-              matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.classList.toggle('dark', dark);
-          // Live-follow OS theme changes while no explicit choice is stored
-          // (next-themes parity — it kept a matchMedia listener attached).
-          matchMedia('(prefers-color-scheme: dark)').addEventListener(
-            'change',
-            function (event) {
-              var stored = null;
-              try {
-                stored = localStorage.getItem('theme');
-              } catch (e) {}
-              if (stored === null || stored === 'system') {
-                document.documentElement.classList.toggle(
-                  'dark',
-                  event.matches,
-                );
-              }
-            },
-          );
-        }
-      })();
-    </script>
-
+    <ModeCheck />
     <title>{title}</title>
     <meta
       name="robots"
@@ -187,7 +117,6 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
       ))
     }
 
-    {/* Font preloads are injected by the mode gate above — reader mode only. */}
     <link href="/static/favicons/favicon.ico" rel="shortcut icon" />
     <link href="/static/favicons/site.webmanifest" rel="manifest" />
     <link
@@ -257,9 +186,8 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
       overlapping windows) traps everything in the first viewport. This
       un-fixes those layers so the server-rendered content — already complete
       in the DOM for crawlers — flows as a normal, scrollable document.
-      Only applies in terminal mode; no-JS visitors are always in terminal
-      mode (data-reader is set by script). `is:inline` keeps it verbatim, and
-      `!important` beats the desktop's geometry rules.
+      `is:inline` keeps it verbatim, and `!important` beats the desktop's
+      geometry rules.
     */}
     <noscript>
       <style is:inline>

@@ -68,6 +68,8 @@
 }
 
 html {
+  /* Also the switch for `light-dark()`, which the build turns into variables. */
+  color-scheme: light;
   min-width: 360px;
   scroll-behavior: smooth;
 }

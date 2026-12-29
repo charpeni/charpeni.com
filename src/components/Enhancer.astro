@@ -21,7 +21,9 @@
 ---
 
 <script>
+  import { copyText, sourceOf } from '@/scripts/copyCode';
   import { enhanceFormatterInstall } from '@/scripts/formatterInstall';
+  import { mountGiscus } from '@/scripts/giscus';
 
   const COPY_ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
@@ -63,17 +65,7 @@
     if (!button) return;
     const pre = button.closest('.code-block')?.querySelector('pre');
     if (!pre) return;
-    let text = pre.querySelector('.twoslash-copy-source')?.textContent;
-    if (text === undefined || text === null) {
-      const code = pre.querySelector('code');
-      if (!code) return;
-      const copy = code.cloneNode(true) as HTMLElement;
-      for (const line of copy.querySelectorAll('.twoslash-meta-line')) {
-        line.replaceWith('\n');
-      }
-      text = copy.textContent ?? '';
-    }
-    void copyText(text).then((ok) => {
+    void copyText(sourceOf(pre)).then((ok) => {
       if (!ok) return;
       button.innerHTML = CHECK_ICON;
       setTimeout(() => {
@@ -81,36 +73,6 @@
       }, 2000);
     });
   });
-
-  // Copy with a graceful fallback: navigator.clipboard only exists in secure
-  // contexts (HTTPS / localhost), so on plain-HTTP dev origins (custom
-  // hostnames aren't secure contexts) it's undefined — fall back to a
-  // hidden-textarea execCommand('copy'). Production is HTTPS and takes the
-  // first path.
-  async function copyText(text: string): Promise<boolean> {
-    try {
-      if (window.isSecureContext && navigator.clipboard) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-    } catch {
-      /* fall through to the legacy path */
-    }
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.top = '-9999px';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
 
   // --- Giscus ---
   function giscusTheme(): string {
@@ -125,23 +87,7 @@
       '.giscus-host:not([data-giscus-init])',
     )) {
       host.dataset.giscusInit = '1';
-      const script = document.createElement('script');
-      script.src = 'https://giscus.app/client.js';
-      script.async = true;
-      script.crossOrigin = 'anonymous';
-      script.setAttribute('data-repo', 'charpeni/charpeni.com');
-      script.setAttribute('data-repo-id', 'MDEwOlJlcG9zaXRvcnkzNjk2Nzk2MDA=');
-      script.setAttribute('data-category', 'Comments');
-      script.setAttribute('data-category-id', 'DIC_kwDOFgjc8M4Cg1r7');
-      script.setAttribute('data-mapping', 'specific');
-      script.setAttribute('data-term', host.dataset.giscusTerm ?? '');
-      script.setAttribute('data-reactions-enabled', '1');
-      script.setAttribute('data-emit-metadata', '0');
-      script.setAttribute('data-input-position', 'top');
-      script.setAttribute('data-theme', giscusTheme());
-      script.setAttribute('data-lang', 'en');
-      script.setAttribute('data-loading', 'lazy');
-      host.appendChild(script);
+      mountGiscus(host, giscusTheme());
     }
   }
 

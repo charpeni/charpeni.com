@@ -1,0 +1,17 @@
+---
+import ReaderLayout from '@/layouts/ReaderLayout.astro';
+
+/** What the worker serves, with a 404, at an address without a page. */
+---
+
+<ReaderLayout
+  title="404 — Page Not Found"
+  description="The requested page could not be found."
+  switchTo="/"
+>
+  <h1>Page not found</h1>
+  <p>
+    The address may be outdated, or the page may have moved.
+    <a href="/">All posts</a>
+  </p>
+</ReaderLayout>
