@@ -334,7 +334,7 @@ export default defineConfig({
     sitemap({
       filter: (page) =>
         !page.includes('/partials/') &&
-        !/\/reader(?:\/|$)/.test(page) &&
+        !/^\/reader(?:\/|$)/.test(new URL(page).pathname) &&
         !/\/blog\/[^/]+\/content/.test(page) &&
         !page.includes('/disclaimer') &&
         !page.includes('/privacy-policy'),

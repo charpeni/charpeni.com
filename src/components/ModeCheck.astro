@@ -1,0 +1,14 @@
+---
+/**
+ * The Back button can bring back a page from memory, in the mode that it had
+ * then. If the visitor has switched since, it loads again.
+ */
+---
+
+<script is:inline>
+  addEventListener('pageshow', (event) => {
+    const isReader = !document.querySelector('[data-desktop-shell]');
+    const [, mode] = document.cookie.match(/(?:^|; )retro-os=([^;]*)/) ?? [];
+    if (event.persisted && isReader !== (mode === '0')) location.reload();
+  });
+</script>

@@ -30,7 +30,8 @@ const BLOG_SLUG_RE = /^\/blog\/[a-z0-9-]+$/;
 // In reader mode, this page goes out with a 404 only. See src/pages/reader.
 const NOT_FOUND = '/not-found';
 
-const READER_COOKIE_RE = /(?:^|;\s*)retro-os=0(?:;|$)/;
+// The first one, like document.cookie readers: a browser can send two.
+const MODE_COOKIE_RE = /(?:^|;\s*)retro-os=([^;]*)/;
 
 function markdownPathFor(pathname: string): string | undefined {
   if (pathname === '/') return '/index.md';
@@ -85,9 +86,10 @@ function switchMode(mode: 'reader' | 'terminal', url: URL): Response {
 
 /** The mode that the form of the switch asks for. It posts to its own page. */
 async function postedMode(request: Request) {
+  const [type] = (request.headers.get('Content-Type') ?? '').split(';');
   if (
     request.method !== 'POST' ||
-    request.headers.get('Content-Type') !== 'application/x-www-form-urlencoded'
+    type !== 'application/x-www-form-urlencoded'
   ) {
     return undefined;
   }
@@ -118,21 +120,24 @@ const worker = {
     const url = new URL(request.url);
     const { origin, pathname } = url;
 
-    const mode = await postedMode(request);
-    if (mode) return switchMode(mode, url);
-    // Old links to the terminal.
-    if (['1', 'true'].includes(url.searchParams.get('retro') ?? '')) {
-      url.searchParams.delete('retro');
-      return switchMode('terminal', url);
-    }
-
     const isRead = ['GET', 'HEAD'].includes(request.method);
     const format = isRead
       ? preferredFormat(request.headers.get('Accept'))
       : 'html';
     const markdownPath = markdownPathFor(pathname);
-    // The rest is the same for everyone: the API, and files such as the feed.
-    const isPage = !/^\/api\/|\./.test(pathname);
+    // The rest is the same for everyone: the API, what the terminal fetches for
+    // its windows, and files such as the feed.
+    const isPage = !/^\/(?:api|partials)\/|\/content$|\./.test(pathname);
+
+    if (isPage) {
+      const mode = await postedMode(request);
+      if (mode) return switchMode(mode, url);
+      // Old links to the terminal.
+      if (isRead && /^(?:1|true)$/.test(url.searchParams.get('retro') ?? '')) {
+        url.searchParams.delete('retro');
+        return switchMode('terminal', url);
+      }
+    }
 
     // Reader mode has its pages under /reader, but no address of its own.
     const [, publicPath] = pathname.match(/^\/reader(\/.*|)$/) ?? [];
@@ -148,22 +153,21 @@ const worker = {
       return asset.status === 404 ? handle(original, env, ctx) : asset;
     };
 
-    const isReader =
-      isPage &&
-      isRead &&
-      format === 'html' &&
-      READER_COOKIE_RE.test(request.headers.get('Cookie') ?? '');
+    const [, mode] = request.headers.get('Cookie')?.match(MODE_COOKIE_RE) ?? [];
+    const isReader = isRead && format === 'html' && mode === '0';
     const readerPage = async (path: string, init?: Request) => {
-      const page = await serve(
-        new Request(new URL(`/reader${path}`, origin), init),
-      );
+      const inner = new Request(new URL(`/reader${path}`, origin), init);
+      // The dev server has no files yet: `handle` renders the page.
+      const page = await (import.meta.env.DEV
+        ? serve(inner)
+        : env.ASSETS.fetch(inner));
       // Only for this reader: a shared cache must not keep it for the others.
       const headers = new Headers(page.headers);
       headers.set('Cache-Control', 'private, max-age=0, must-revalidate');
       return new Response(page.body, { status: page.status, headers });
     };
 
-    if (isReader && pathname !== NOT_FOUND) {
+    if (isReader && isPage && pathname !== NOT_FOUND) {
       const page = await readerPage(pathname.replace(/^\/$/, ''), request);
       // Anything else, such as a redirect, is the same in both modes.
       if (page.ok || page.status === 304) return varied(page);

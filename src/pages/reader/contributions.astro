@@ -44,6 +44,8 @@ const count = (n: number) => `${n} PR${n === 1 ? '' : 's'}`;
           <p>
             <small>
               {count(year.prs)} · {year.commits} commits · {year.reviews} reviews
+              <br />
+              {year.domains.map((d) => `${d.domain} ×${d.prs}`).join(' · ')}
             </small>
           </p>
           {list(top)}

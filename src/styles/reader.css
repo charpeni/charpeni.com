@@ -122,26 +122,32 @@ td {
 summary {
   cursor: pointer;
 }
+@media (max-width: 30rem) {
+  /* Scrolls on its own when it is too wide. */
+  table {
+    display: block;
+    overflow-x: auto;
+  }
+  th,
+  td {
+    padding-right: 0.6rem;
+  }
+}
 :focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 2px;
 }
 
-/* A heading is a link to itself: its anchor, which has no text, covers it. */
-.content-header {
-  position: relative;
+/* A heading is a link to itself. */
+.content-header > a {
+  color: inherit;
+  text-decoration: none;
 }
-.content-header > a[aria-hidden] {
-  position: absolute;
-  inset: 0;
-}
-.content-header > a svg {
-  display: none;
-}
-.content-header:has(> a:hover) {
+.content-header > a:hover {
   text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.18em;
+}
+.content-header svg {
+  display: none;
 }
 
 /* Images */
@@ -199,6 +205,10 @@ pre {
 }
 pre code {
   font-size: inherit;
+}
+/* Output and messages, without a language. */
+pre:not(.shiki) {
+  white-space: pre-wrap;
 }
 pre span {
   color: inherit !important;

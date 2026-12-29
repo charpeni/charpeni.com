@@ -1,5 +1,6 @@
 ---
 import '@/styles/reader.css';
+import ModeCheck from '@/components/ModeCheck.astro';
 import { SITE_URL } from '@/utils/postMeta';
 
 /**
@@ -49,6 +50,7 @@ const isHome = pathname === '/';
       href="/static/favicons/apple-touch-icon.png"
     />
     <slot name="head" />
+    <ModeCheck />
     {
       import.meta.env.PROD && (
         <script
