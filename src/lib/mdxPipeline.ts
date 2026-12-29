@@ -192,8 +192,10 @@ function normalizeInlineTwoslashQueries() {
     preprocess(code: string, options: ShikiTransformerOptions) {
       if (!isTwoslash(options)) return;
 
+      // `[^\S\r\n]` is `\s` without CR and LF. With `\s`, a query on the next
+      // line moved from the code it points at to the declared name.
       return code.replaceAll(
-        /^(\s*(?:const|let|var|type|function|class|enum)\s+([\w$]+).*?)\s+\/\/\s*\^\?(.*)$/gm,
+        /^([^\S\r\n]*(?:const|let|var|type|function|class|enum)[^\S\r\n]+([\w$]+).*?)[^\S\r\n]+\/\/[^\S\r\n]*\^\?(.*)$/gm,
         (
           line,
           statement: string,

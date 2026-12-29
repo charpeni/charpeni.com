@@ -27,6 +27,13 @@ function renderMarkdown(source) {
     .then((file) => String(file));
 }
 
+/** The text of every type popup a query rendered, in document order. */
+function queryPopups(html) {
+  return [
+    ...html.matchAll(/<code class="twoslash-popup-code">([\s\S]*?)<\/code>/g),
+  ].map(([, popup]) => popup.replace(/<[^>]+>/g, ''));
+}
+
 test('renders TypeScript types and diagnostics in Twoslash snippets', async () => {
   const source = [
     '```typescript twoslash',
@@ -63,6 +70,41 @@ test('renders TypeScript types and diagnostics in Twoslash snippets', async () =
   assert.doesNotMatch(html, /HiddenSetup/);
   assert.doesNotMatch(html, /@errors/);
   assert.doesNotMatch(html, /---cut---/);
+});
+
+test('keeps a query below a statement on the code it points at', async () => {
+  const html = await renderMarkdown(
+    [
+      '```typescript twoslash',
+      'function layout(showHeader = true) {',
+      '  //            ^? (parameter) showHeader: boolean',
+      '  return showHeader;',
+      '}',
+      'const result = layout();',
+      '//             ^? function layout(showHeader?: boolean): boolean',
+      '```',
+    ].join('\n'),
+  );
+
+  assert.deepEqual(queryPopups(html), [
+    'showHeader: boolean',
+    'function layout(showHeader?: boolean): boolean',
+  ]);
+});
+
+test('resolves an inline query that follows blank lines', async () => {
+  const html = await renderMarkdown(
+    [
+      '```typescript twoslash',
+      'const first = 1;',
+      '',
+      '',
+      'const x = 2; // ^? const x: 2',
+      '```',
+    ].join('\n'),
+  );
+
+  assert.deepEqual(queryPopups(html), ['const x: 2']);
 });
 
 test('strips cut-start/cut-end regions and directives from the copy source', async () => {
