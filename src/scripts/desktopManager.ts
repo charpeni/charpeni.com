@@ -1692,11 +1692,15 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
 /**
  * The "archive agent" intro — a vanilla port of GraphLog.tsx's three-phase
- * sequence (thinking 900ms → indexing 2100ms → tool 3800ms → done). The
+ * sequence (thinking 500ms → indexing 850ms → tool 1200ms → done). The
  * server renders the DONE state (crawlers and no-JS visitors always see the
- * finished log); this rewinds and replays it once per browser. Skipped on
- * mobile (<900px), for prefers-reduced-motion, and after first view
- * (AGENT_INTRO_SEEN_KEY). Click or any key skips.
+ * finished log); this rewinds and replays it once per browser. Skipped when
+ * another window is in front, on mobile (<900px), for prefers-reduced-motion,
+ * and after first view (AGENT_INTRO_SEEN_KEY). Click or any key skips.
+ *
+ * Keep it short: the list of posts, the largest text on the homepage, only
+ * shows at the end. The first step is longer, because the window fades in
+ * during its first 330ms.
  */
 function playAgentIntro(desktopEl: HTMLElement) {
   const seen = (() => {
@@ -1715,7 +1719,7 @@ function playAgentIntro(desktopEl: HTMLElement) {
   }
 
   const term = desktopEl.querySelector<HTMLElement>(
-    '[data-retro-window-id="term"]',
+    '[data-retro-window-id="term"].retro-terminal-window--active',
   );
   const agent = term?.querySelector<HTMLElement>('.retro-terminal-agent');
   const step = agent?.querySelector<HTMLElement>(
@@ -1801,9 +1805,9 @@ function playAgentIntro(desktopEl: HTMLElement) {
   loading.addEventListener('click', finish);
   window.addEventListener('keydown', onKeyDown, true);
   timers.push(
-    setTimeout(() => setPhase('indexing'), 900),
-    setTimeout(() => setPhase('tool'), 2100),
-    setTimeout(finish, 3800),
+    setTimeout(() => setPhase('indexing'), 500),
+    setTimeout(() => setPhase('tool'), 850),
+    setTimeout(finish, 1200),
   );
 }
 
