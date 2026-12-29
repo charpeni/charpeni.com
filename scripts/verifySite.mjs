@@ -1590,41 +1590,57 @@ section('back to a missing address', async ({ context }) => {
 });
 
 section('legal pages in the history', async ({ context }) => {
-  const { desk, open, address, settle } = await openDesk(context);
+  const { desk, open } = await openDesk(context);
+  /** Waits until a window is in front with its content, at this address. Or
+   * until the page reloads, which is what this looks for. */
+  const front = (path, id, content) =>
+    desk.waitForFunction(
+      ([pathname, selector]) =>
+        !window.isFirstDocument ||
+        (location.pathname === pathname &&
+          document.querySelector(selector)?.innerText.trim()),
+      [
+        path,
+        `.retro-terminal-window--active[data-retro-window-id="${id}"] ${content}`,
+      ],
+      { timeout: 10_000 },
+    );
   const wrong = [];
-  for (const path of ['/disclaimer', '/privacy-policy', '/contact']) {
-    await open('/', 1440, 900);
-    await desk.evaluate(() => (window.isFirstDocument = true));
-    await desk.click(`.retro-terminal-footer a[href="${path}"]`);
-    await settle();
-    const opened = await address();
-    await desk.goBack();
-    await settle();
-    // The window is still open in the first round, and gone in the second.
-    for (const isClosed of [false, true]) {
-      const legal = `[data-retro-window-id="legal:${path.slice(1)}"]`;
-      if (isClosed) {
-        await desk.goBack();
-        await settle();
-        await desk.locator(`${legal} .retro-terminal-close`).click();
-        await settle();
-      }
+  for (const page of ['disclaimer', 'privacy-policy', 'contact']) {
+    const id = `legal:${page}`;
+    const legal = async () => {
+      await front(`/${page}`, id, '[data-window-content]');
+      const stays = await desk.evaluate(() => window.isFirstDocument);
+      if (!stays) throw new Error('the page reloaded');
+    };
+    const archive = () => front('/', 'term', '[data-log-index]');
+    let step = 'open';
+    try {
+      await open('/', 1440, 900);
+      await desk.evaluate(() => (window.isFirstDocument = true));
+      await desk.click(`.retro-terminal-footer a[href="/${page}"]`);
+      await legal();
+      step = 'Forward with its window still open';
+      await desk.goBack();
+      await archive();
       await desk.goForward();
-      await settle();
-      const again = await address();
-      const inPlace = await desk.evaluate(() => window.isFirstDocument);
-      const inFront = await desk
-        .locator(`${legal}.retro-terminal-window--active`)
-        .count();
-      if (again !== opened || !inPlace || inFront !== 1) {
-        wrong.push(JSON.stringify({ path, isClosed, again, inPlace, inFront }));
-      }
+      await legal();
+      step = 'Forward after its window was closed';
+      await desk.goBack();
+      await archive();
+      const win = desk.locator(`[data-retro-window-id="${id}"]`);
+      await win.locator('.retro-terminal-close').click();
+      await win.waitFor({ state: 'detached', timeout: 10_000 });
+      await desk.goForward();
+      await legal();
+    } catch (error) {
+      wrong.push(`${page}, ${step}: ${error.message.split('\n')[0]}`);
     }
   }
   check(
     'Forward to a legal page brings its window back without a reload',
     wrong.length === 0,
-    wrong.join(', '),
+    wrong.join('; '),
   );
 });
 

@@ -1,9 +1,9 @@
 ---
 import type { LegalWindowVariant } from '@/utils/retro';
 
-/** Ported verbatim from components/LegalContent.tsx. The contact page has
- * ContactContent.astro. */
-type Props = { variant: Exclude<LegalWindowVariant, 'contact'> };
+type Props = {
+  variant: Extract<LegalWindowVariant, 'disclaimer' | 'privacy-policy'>;
+};
 const { variant } = Astro.props;
 ---
 

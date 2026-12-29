@@ -13,7 +13,8 @@ import {
   branchOf,
   formatLongDate,
   isBranch,
-  LEGAL_VARIANTS,
+  LEGAL_TITLES,
+  legalVariantOf,
   legalWinId,
   termFitWidth,
   windowTitle,
@@ -68,14 +69,7 @@ const showMetaAfter = post
     (showBranch ? `\nrefs:   refs/heads/${showBranch}` : '') +
     (showOtherTags.length > 0 ? `\ntopic:  ${showOtherTags.join(', ')}` : '')
   : '';
-const legalVariant = LEGAL_VARIANTS.find(
-  (variant) => focused === legalWinId(variant),
-);
-const legalTitles: Record<LegalWindowVariant, string> = {
-  'disclaimer': 'DISCLAIMER',
-  'privacy-policy': 'PRIVACY POLICY',
-  'contact': 'CONTACT',
-};
+const legalVariant = legalVariantOf(focused);
 
 // The profile icons render at 36/58 CSS px, so they reuse the same WebP
 // variants as posts rather than the 664px
@@ -303,7 +297,7 @@ const termFitW = termFitWidth(posts);
         >
           <div class="retro-terminal-legal-window">
             <h1 class="retro-terminal-legal-title">
-              {legalTitles[legalVariant]}
+              {LEGAL_TITLES[legalVariant].toUpperCase()}
             </h1>
             <div class="retro-terminal-legal-content">
               {

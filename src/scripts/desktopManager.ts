@@ -28,8 +28,10 @@ import {
   GITHUB_ID,
   githubGeom,
   hidesAll,
+  LEGAL_TITLES,
   legalGeom,
   legalVariantAt,
+  legalVariantOf,
   legalWinId,
   notFoundGeom,
   PHONE_MEDIA_QUERY,
@@ -816,16 +818,12 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
    */
   function syncTitle() {
     const top = pageWindow();
+    const legal = top && legalVariantOf(top.id);
     let title =
       location.pathname === archive.path ? archive.title : HOME_TITLE;
     if (top?.id === 'not-found') title = '404 — Page Not Found';
-    else if (top?.id === 'legal:disclaimer') {
-      title = 'Disclaimer | Nicolas Charpentier';
-    } else if (top?.id === 'legal:privacy-policy') {
-      title = 'Privacy Policy | Nicolas Charpentier';
-    } else if (top?.id === 'legal:contact') {
-      title = 'Contact | Nicolas Charpentier';
-    } else if (top?.id === GITHUB_ID) {
+    else if (legal) title = `${LEGAL_TITLES[legal]} | Nicolas Charpentier`;
+    else if (top?.id === GITHUB_ID) {
       title = 'Contributions | Nicolas Charpentier';
     } else if (top?.id.startsWith('show:')) {
       const post = posts.find((p) => p.slug === top.id.slice(5));
