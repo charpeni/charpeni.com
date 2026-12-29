@@ -3,7 +3,7 @@ import { getCollection } from 'astro:content';
 import { getImageMeta, SITE_URL, sortByPublishedAt } from '@/utils/postMeta';
 
 import type { APIRoute } from 'astro';
-import type { CollectionEntry } from 'astro:content';
+import type { Post } from '@/utils/postMeta';
 
 /**
  * Prerendered port of scripts/generateRssFeed.mts — identical XML shape
@@ -16,8 +16,6 @@ import type { CollectionEntry } from 'astro:content';
 
 const AUTHOR_NAME = 'Nicolas Charpentier';
 const AUTHOR_EMAIL = 'blog@nicolascharpentier.com';
-
-type Post = CollectionEntry<'posts'>;
 
 function escapeXml(text: string): string {
   return text

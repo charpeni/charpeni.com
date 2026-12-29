@@ -3,7 +3,7 @@ import { getCollection } from 'astro:content';
 import { SITE_URL, sortByPublishedAt } from '@/utils/postMeta';
 
 import type { APIRoute } from 'astro';
-import type { CollectionEntry } from 'astro:content';
+import type { Post } from '@/utils/postMeta';
 
 /**
  * Prerendered port of scripts/generateLlmsTxt.mts. In the Next.js build this
@@ -51,14 +51,14 @@ function truncate(text: string, maxLength: number): string {
   return `${slice.slice(0, boundary)}...`;
 }
 
-function formatBestCitedFor(post: CollectionEntry<'posts'>): string {
+function formatBestCitedFor(post: Post): string {
   const { tags, summary } = post.data;
   const topicPrefix = tags.length > 0 ? `${formatTags(tags)} - ` : '';
   const truncated = truncate(stripTrailingPunctuation(summary), 160);
   return `${topicPrefix}${truncated}${truncated.endsWith('...') ? '' : '.'}`;
 }
 
-export function generateLlmsTxt(posts: CollectionEntry<'posts'>[]): string {
+export function generateLlmsTxt(posts: Post[]): string {
   const postLinks = posts
     .map((post) => {
       const htmlUrl = `${SITE_URL}/blog/${post.id}`;

@@ -2,7 +2,6 @@
 import { computeGraph, shortHash } from '@/utils/graph';
 import {
   BRANCH_COLORS,
-  FALLBACK_BRANCH_COLOR,
   GRAPH_LANE_GAP,
   GRAPH_MAIN_X,
   GRAPH_ROW_H,
@@ -11,7 +10,7 @@ import {
   graphWidth,
 } from '@/utils/retro';
 
-import type { TermPost } from '@/utils/retro';
+import type { TermPost } from '@/utils/postMeta';
 
 /**
  * The git-log browser content of the term window, server-rendered in the
@@ -40,8 +39,6 @@ const lanes = graph.activeBranches;
 const width = graphWidth(lanes.length);
 const mid = GRAPH_ROW_H / 2;
 const laneX = (i: number) => GRAPH_MAIN_X + GRAPH_LANE_GAP * (i + 1);
-const laneColor = (branch: string) =>
-  BRANCH_COLORS[branch] ?? FALLBACK_BRANCH_COLOR;
 ---
 
 {/* Hidden, because small screens don't show the lines below. */}
@@ -136,7 +133,7 @@ const laneColor = (branch: string) =>
                 const cell = row?.lanes[laneIndex];
                 if (!cell) return null;
                 const x = laneX(laneIndex);
-                const color = laneColor(lane);
+                const color = BRANCH_COLORS[lane];
                 return (
                   <g>
                     {cell.topLine && (
@@ -193,7 +190,7 @@ const laneColor = (branch: string) =>
             {branch && (
               <span
                 class="retro-terminal-refs"
-                style={`color:${laneColor(branch)}`}
+                style={`color:${BRANCH_COLORS[branch]}`}
               >{`(${branch})`}</span>
             )}
             <span class="retro-terminal-msg">{post.title}</span>

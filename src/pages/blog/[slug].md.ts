@@ -5,8 +5,7 @@ import {
   markdownResponse,
 } from '@/utils/markdownSource';
 
-import type { APIRoute } from 'astro';
-import type { CollectionEntry } from 'astro:content';
+import type { APIRoute, InferGetStaticPropsType } from 'astro';
 
 /**
  * Static markdown per post at /blog/[slug].md — the new canonical Markdown
@@ -25,7 +24,7 @@ export async function getStaticPaths() {
   }));
 }
 
-type Props = { post: CollectionEntry<'posts'> };
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 export const GET: APIRoute<Props> = async ({ props }) => {
   return markdownResponse(await getAbsolutizedSource(props.post), props.post.id);

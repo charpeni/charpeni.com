@@ -87,7 +87,7 @@ export const WINDOW_EDGE_MARGIN = 20;
 export function termVerticalGeom(
   vh: number,
   insets: TermInsets = DEFAULT_TERM_INSETS,
-): { y: number; h: number } {
+): Pick<WinGeom, 'y' | 'h'> {
   const room = vh - insets.top - insets.bottom;
   const floor = Math.min(TERM_MIN_H, vh - insets.top - WINDOW_EDGE_MARGIN);
   const h = clampWindowHeight(
@@ -180,7 +180,7 @@ export function termHorizontalGeom(
   vw: number,
   fitW: number,
   left: number = DEFAULT_TERM_INSETS.left,
-): { x: number; w: number } {
+): Pick<WinGeom, 'x' | 'w'> {
   const w = Math.max(
     MIN_W,
     Math.min(Math.round(vw * 0.8), fitW, vw - left - WINDOW_EDGE_MARGIN),
@@ -196,7 +196,7 @@ export function clampMove(
   dy: number,
   vw: number,
   vh: number,
-): { x: number; y: number } {
+): Pick<WinGeom, 'x' | 'y'> {
   return {
     x: Math.max(0, Math.min(origin.x + dx, vw - 40)),
     y: Math.max(0, Math.min(origin.y + dy, vh - 24)),
@@ -212,7 +212,7 @@ export function clampResize(
   vw: number,
   vh: number,
   id: string,
-): { w: number; h: number } {
+): Pick<WinGeom, 'w' | 'h'> {
   const maxH = Math.min(
     maxWindowHeight(vh),
     id === PRS_WINDOW_ID ? PRS_WINDOW_MAX_H : vh,

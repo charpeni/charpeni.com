@@ -31,7 +31,7 @@ export type GithubProfile = {
   years: GithubYear[];
 };
 
-export const githubProfile = profile as GithubProfile;
+export const githubProfile: GithubProfile = profile;
 
 /** Every month's contributions, oldest first, up to the snapshot's month. */
 export function ghMonths({ years, generatedAt }: GithubProfile): number[] {
