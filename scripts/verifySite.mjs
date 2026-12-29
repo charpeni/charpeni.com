@@ -76,6 +76,9 @@ const slugs = readdirSync(new URL('../posts', import.meta.url)).flatMap(
   (file) => (file.endsWith('.mdx') ? [file.slice(0, -'.mdx'.length)] : []),
 );
 const wrongSizes = [];
+// Oxfmt can break a caption, a link or a table cell over several lines, and MDX
+// turns the pieces into paragraphs with margins.
+const splitText = [];
 for (const slug of slugs) {
   const post = await page.request.get(`${BASE}/blog/${slug}`);
   if (!post.ok()) {
@@ -94,11 +97,31 @@ for (const slug of slugs) {
   if (declared !== real) {
     wrongSizes.push(`${pathname}: ${declared}, is ${real}`);
   }
+  const paragraphs = await page.evaluate(
+    (source) =>
+      Array.from(
+        new DOMParser()
+          .parseFromString(source, 'text/html')
+          .querySelectorAll('.prose :not(blockquote, div, li) > p'),
+        ({ parentElement, textContent }) =>
+          `<${parentElement.localName}> ${textContent.trim()}`,
+      ),
+    html,
+  );
+  if (paragraphs.length > 0) {
+    splitText.push(`${slug}: ${paragraphs.join(' ')}`);
+  }
 }
 check(
   'every post declares the real size of its social image',
   wrongSizes.length === 0,
   wrongSizes.join(', '),
+);
+check(
+  'no caption, link or table cell in a post is split into paragraphs',
+  splitText.length === 0,
+  splitText.length > 0 &&
+    `keep it on one line, below {/* prettier-ignore */}: ${splitText.join(', ')}`,
 );
 const rawHome = await (await page.request.get(`${BASE}/`)).text();
 check(
