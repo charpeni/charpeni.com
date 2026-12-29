@@ -313,6 +313,8 @@ export const rehypePlugins = [
         'yaml',
       ],
       lazy: true,
+      // Any other label is plain text. Without this, it would fail the build.
+      fallbackLanguage: 'text',
       transformers: [
         transformerReaderRoles,
         ...transformerTwoslashCopySource(),

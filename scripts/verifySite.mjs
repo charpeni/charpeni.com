@@ -46,8 +46,9 @@ function check(name, condition, detail = '') {
 }
 
 // Most of the time goes to waiting for animations and timers, so the sections
-// run side by side. Each one gets its own browser context, because pages of one
-// context share localStorage and cookies: a section can't rely on another one.
+// run side by side. Each one gets its own browser, because all the pages of one
+// share its clipboard: a section can't rely on another one, nor disturb it. And
+// one that failed or hangs is really over once its browser is closed.
 // The live site gets one section at a time: many requests at once can fail.
 const isLocal = ['localhost', '127.0.0.1'].includes(new URL(BASE).hostname);
 // Locally a section keeps about one core busy, and the server needs one too.
@@ -62,14 +63,15 @@ const section = (name, run) => sections.push({ name, run });
 
 // Only the site itself may decide the result. Comments or analytics that hang
 // would hold every `networkidle` below, so other hosts don't resolve at all.
-const browser = await chromium.launch({
+const LAUNCH = {
   args: [
     `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${new URL(BASE).hostname}`,
   ],
-});
+};
 
 async function runSection({ name, run }) {
   const start = performance.now();
+  const browser = await chromium.launch(LAUNCH);
   const context = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
@@ -89,12 +91,12 @@ async function runSection({ name, run }) {
     );
   });
   try {
-    await Promise.race([run({ context }), tooLong]);
+    await Promise.race([run({ browser, context }), tooLong]);
   } catch (error) {
     check(`${name}: every check ran`, false, error.stack);
   }
   clearTimeout(timer);
-  await context.close();
+  await browser.close();
   return { name, seconds: (performance.now() - start) / 1000 };
 }
 
@@ -480,16 +482,10 @@ section('desktop home', async ({ context }) => {
 });
 
 // --- Touch screens with room for the desktop: one tap opens a post ---
-const openTablet = async (viewport) => {
+const openTablet = async (browser, viewport) => {
   const touchContext = await browser.newContext({ viewport, hasTouch: true });
   await touchContext.addInitScript(() => {
     localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
-    const presses = JSON.parse(sessionStorage.getItem('presses') ?? '[]');
-    const log = ({ timeStamp }) => {
-      presses.push(performance.timeOrigin + timeStamp);
-      sessionStorage.setItem('presses', JSON.stringify(presses));
-    };
-    addEventListener('pointerdown', log, { capture: true });
   });
   const tablet = await touchContext.newPage();
   const row = tablet.locator(
@@ -499,16 +495,30 @@ const openTablet = async (viewport) => {
     await tablet.waitForTimeout(600);
     return tablet.locator('[data-retro-window-id^="show:"]').count();
   };
-  /** A double tap takes up to 400 ms: more means that this machine is too slow. */
-  const pressGap = (first) =>
-    tablet.evaluate((i) => {
-      const presses = JSON.parse(sessionStorage.getItem('presses'));
-      return Math.round(presses[i + 1] - presses[i]);
-    }, first);
-  return { touchContext, tablet, row, openPosts, pressGap };
+  const finger = await touchContext.newCDPSession(tablet);
+  // The page gets these times with the events, so a slow machine can't turn a
+  // double tap into two taps that are too far apart.
+  const touch = (type, time, ...touchPoints) =>
+    finger.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints,
+      timestamp: time / 1000,
+    });
+  /** Presses again after 250 ms, and `look` can look at the page before that. */
+  const doubleTap = async (point, look, held = 0) => {
+    const start = Date.now();
+    await touch('touchStart', start, point);
+    await touch('touchEnd', start);
+    const [seen] = await Promise.all([look(), tablet.waitForTimeout(250)]);
+    await touch('touchStart', start + 250, point);
+    await tablet.waitForTimeout(held);
+    await touch('touchEnd', start + 250 + held);
+    return seen;
+  };
+  return { touchContext, tablet, row, openPosts, doubleTap };
 };
-section('tap', async () => {
-  const { touchContext, tablet, row, openPosts } = await openTablet({
+section('tap', async ({ browser }) => {
+  const { touchContext, tablet, row, openPosts } = await openTablet(browser, {
     width: 1024,
     height: 768,
   });
@@ -566,15 +576,14 @@ section('tap', async () => {
 // A second quick tap, out of habit, must not reach the window that opened
 // under it, even when the finger leaves the screen after the time of a double
 // tap. Cover that window with a link to another post.
-section('double tap', async () => {
-  const { touchContext, tablet, row, openPosts, pressGap } = await openTablet({
-    width: 1024,
-    height: 768,
-  });
-  const finger = await touchContext.newCDPSession(tablet);
-  for (const [name, held, firstPress] of [
-    ['the second tap of a double tap', 0, 0],
-    ['a second tap released late', 230, 3],
+section('double tap', async ({ browser }) => {
+  const { touchContext, tablet, row, openPosts, doubleTap } = await openTablet(
+    browser,
+    { width: 1024, height: 768 },
+  );
+  for (const [name, held] of [
+    ['the second tap of a double tap', 0],
+    ['a second tap released late', 230],
   ]) {
     await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
     await tablet.waitForFunction(() => window.__osReady === true);
@@ -592,32 +601,21 @@ section('double tap', async () => {
     await row.scrollIntoViewIfNeeded();
     const box = await row.locator('.retro-terminal-msg').boundingBox();
     const point = { x: box.x + 20, y: box.y + 5 };
-    const secondPress = tablet.waitForTimeout(250);
-    await tablet.touchscreen.tap(point.x, point.y);
-    await tablet
-      .waitForSelector('[data-cover]', { state: 'attached', timeout: 5_000 })
-      .catch(() => {});
-    await secondPress;
-    await finger.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [point],
-    });
-    await tablet.waitForTimeout(held);
-    await finger.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: [],
-    });
+    await doubleTap(
+      point,
+      () =>
+        tablet
+          .waitForSelector('[data-cover]', { state: 'attached', timeout: 5_000 })
+          .catch(() => {}),
+      held,
+    );
     const afterDoubleTap = await openPosts();
     await tablet.touchscreen.tap(point.x, point.y);
     const afterThirdTap = await openPosts();
     check(
       `${name} does not click inside the opened post`,
       afterDoubleTap === 1 && afterThirdTap === 2,
-      JSON.stringify({
-        afterDoubleTap,
-        afterThirdTap,
-        pressGap: await pressGap(firstPress),
-      }),
+      JSON.stringify({ afterDoubleTap, afterThirdTap }),
     );
   }
   await touchContext.close();
@@ -625,49 +623,56 @@ section('double tap', async () => {
 
 // On a wide screen the post opens beside the row, and the second tap lands on
 // the archive again. That must not bring the archive back to the front.
-section('double tap on a wide screen', async () => {
-  const { touchContext, tablet, openPosts, pressGap } = await openTablet({
-    width: 1440,
-    height: 768,
-  });
-  for (const [slug, firstPress] of [
-    ['the-bun-lockfile-gap-when-ci-passes-with-the-old-version', 0],
-    ['dont-blindly-use-usetransition-everywhere', 2],
+section('double tap on a wide screen', async ({ browser }) => {
+  const { touchContext, tablet, openPosts, doubleTap } = await openTablet(
+    browser,
+    { width: 1440, height: 768 },
+  );
+  for (const slug of [
+    'the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
+    'dont-blindly-use-usetransition-everywhere',
   ]) {
     await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
     await tablet.waitForFunction(() => window.__osReady === true);
     const wideRow = tablet.locator(`[data-log-slug="${slug}"]`);
     await wideRow.scrollIntoViewIfNeeded();
-    await tablet.evaluate(() => (window.__samePage = true));
+    // Every window that comes to the front, even for a moment.
+    await tablet.evaluate(() => {
+      window.__inFront = [];
+      new MutationObserver(() => {
+        const id = document.querySelector('.retro-terminal-window--active')
+          ?.dataset.retroWindowId;
+        if (id !== window.__inFront.at(-1)) window.__inFront.push(id);
+      }).observe(document.body, { attributeFilter: ['class'], subtree: true });
+    });
     const box = await wideRow.boundingBox();
-    const [left, top] = [box.x + 8, box.y + box.height / 2];
-    await tablet.touchscreen.tap(left, top);
-    await tablet.waitForTimeout(200);
-    const under = await tablet.evaluate(
-      ([px, py]) =>
-        document.elementFromPoint(px, py).closest('[data-log-slug]')?.dataset
-          .logSlug,
-      [left, top],
-    );
-    await tablet.touchscreen.tap(left, top);
+    const point = { x: box.x + 8, y: box.y + box.height / 2 };
+    const under = await doubleTap(point, async () => {
+      await tablet.waitForTimeout(200);
+      return tablet.evaluate(
+        ({ x, y }) =>
+          document.elementFromPoint(x, y).closest('[data-log-slug]')?.dataset
+            .logSlug,
+        point,
+      );
+    });
     await openPosts();
+    // Missing if the page has loaded again.
     const after = await tablet.evaluate(() => [
-      document.querySelector('.retro-terminal-window--active')?.dataset
-        .retroWindowId,
+      window.__inFront?.join(' → '),
       location.pathname,
-      window.__samePage,
     ]);
     check(
       `a double tap on a row that stays visible opens ${slug}`,
-      under === slug && after.join() === `show:${slug},/blog/${slug},true`,
-      JSON.stringify({ under, after, pressGap: await pressGap(firstPress) }),
+      under === slug && after.join() === `show:${slug},/blog/${slug}`,
+      JSON.stringify({ under, after }),
     );
   }
   await touchContext.close();
 });
 
 // --- A post is a window in the terminal, and the page itself elsewhere ---
-section('roles of a post', async ({ context }) => {
+section('roles of a post', async ({ browser, context }) => {
   const page = await context.newPage();
   const roles = {};
   let isTabStop = false;
@@ -737,7 +742,7 @@ section('roles of a post', async ({ context }) => {
 });
 
 // --- Without JavaScript, the parts of the desktop don't cover any text ---
-section('without JavaScript', async () => {
+section('without JavaScript', async ({ browser }) => {
   const covered = [];
   for (const width of [360, 700, 901, 1280]) {
     const plainContext = await browser.newContext({
@@ -865,7 +870,7 @@ const h1s = () =>
     )
     .map((heading) => heading.textContent.trim())
     .join(', ');
-section('H1', async () => {
+section('H1', async ({ browser }) => {
   const h1Context = await browser.newContext();
   await h1Context.addInitScript(() => {
     localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
@@ -1220,7 +1225,7 @@ section('back to a missing address', async ({ context }) => {
 });
 
 // --- Tag pages list their own posts in the terminal, like in reader mode ---
-section('tag pages', async () => {
+section('tag pages', async ({ browser }) => {
   const tagContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
@@ -1552,7 +1557,7 @@ section('Sandpack', async ({ context }) => {
 });
 
 // --- Comments: every open post has its own ---
-section('comments', async () => {
+section('comments', async ({ browser }) => {
   const commentsContext = await browser.newContext({
     viewport: { width: 1600, height: 960 },
   });
@@ -1643,7 +1648,7 @@ section('comments', async () => {
 });
 
 // --- Reader mode: its own small pages, which the worker serves ---
-section('reader mode', async () => {
+section('reader mode', async ({ browser }) => {
   const readerContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
@@ -1801,7 +1806,7 @@ section('reader mode', async () => {
 
 // --- Every page has a version in reader mode, at the same address ---
 const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
-section('every page in reader mode', async ({ context }) => {
+section('every page in reader mode', async ({ browser, context }) => {
   const readerContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
@@ -1852,7 +1857,7 @@ section('every page in reader mode', async ({ context }) => {
 });
 
 // --- The switch between the modes works without JavaScript, both ways ---
-section('switch without JavaScript', async () => {
+section('switch without JavaScript', async ({ browser }) => {
   const path = '/blog/graphql-enums-are-unsafe?from=feed';
   const plainContext = await browser.newContext({ javaScriptEnabled: false });
   const plain = await plainContext.newPage();
@@ -1893,7 +1898,7 @@ section('switch without JavaScript', async () => {
 });
 
 // --- Going back after a switch: a page from memory is not in the old mode ---
-section('back after a switch', async () => {
+section('back after a switch', async ({ browser }) => {
   const seen = {};
   for (const start of ['terminal', 'reader']) {
     const backContext = await browser.newContext();
@@ -1942,7 +1947,7 @@ section('back after a switch', async () => {
 // --- Switching to reader mode keeps the place in a post ---
 // Runs in the page.
 const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
-section('place in reader mode', async () => {
+section('place in reader mode', async ({ browser }) => {
   const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
   const distances = {};
   const tabStops = {};
@@ -2025,7 +2030,7 @@ section('place in reader mode', async () => {
 
 const longPost =
   '/blog/protecting-against-compromised-packages-with-minimum-release-age';
-const openHalfway = async (hash = '') => {
+const openHalfway = async (browser, hash = '') => {
   const leaveContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
@@ -2039,10 +2044,10 @@ const openHalfway = async (hash = '') => {
 };
 // Before the page has loaded: following a link to a heading, leaving for
 // another page, and scrolling.
-section('leaving the place while it loads', async () => {
+section('leaving the place while it loads', async ({ browser }) => {
   const early = {};
   for (const next of ['heading', 'page', 'wheel']) {
-    const tab = await openHalfway();
+    const tab = await openHalfway(browser);
     let release;
     const held = new Promise((resolve) => {
       release = resolve;
@@ -2109,10 +2114,10 @@ section('leaving the place while it loads', async () => {
 });
 
 // The same before the script that goes to the place has arrived.
-section('leaving the place before the script', async () => {
+section('leaving the place before the script', async ({ browser }) => {
   const moved = {};
   for (const next of ['wheel', 'contents']) {
-    const tab = await openHalfway();
+    const tab = await openHalfway(browser);
     let release;
     const held = new Promise((resolve) => {
       release = resolve;
@@ -2155,10 +2160,10 @@ section('leaving the place before the script', async () => {
 
 // An empty response cancels the switch, like the Stop button. The place it
 // stored is no longer the right one.
-section('cancelled switch to reader mode', async () => {
+section('cancelled switch to reader mode', async ({ browser }) => {
   const landings = {};
   for (const next of ['a later visit', 'a switch from the title']) {
-    const cancelled = await openHalfway('#npm');
+    const cancelled = await openHalfway(browser, '#npm');
     await cancelled.route(
       `**${longPost}`,
       (route) => route.fulfill({ status: 204 }),
@@ -2193,7 +2198,7 @@ section('cancelled switch to reader mode', async () => {
 // --- Reader mode: text has a contrast of 4.5:1 or more (WCAG AA) ---
 // axe doesn't judge gradient text, nor the colors of links on hover.
 for (const colorScheme of ['light', 'dark']) {
-  section(`contrast in ${colorScheme} mode`, async () => {
+  section(`contrast in ${colorScheme} mode`, async ({ browser }) => {
     const contrastIssues = [];
     const contrastContext = await browser.newContext({ colorScheme });
     await contrastContext.addCookies([READER_COOKIE]);
@@ -2261,7 +2266,7 @@ for (const colorScheme of ['light', 'dark']) {
 }
 
 // --- Diagrams: each branch has its color, in both modes ---
-section('diagrams', async ({ context }) => {
+section('diagrams', async ({ browser, context }) => {
   const readerContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
@@ -2491,7 +2496,7 @@ section('printing', async ({ context }) => {
 });
 
 // --- Live code editors in the phone layout: the preview is below the code ---
-section('phone editors', async () => {
+section('phone editors', async ({ browser }) => {
   const wrong = [];
   for (const [width, height] of [
     [390, 844],
@@ -2532,7 +2537,7 @@ section('phone editors', async () => {
 });
 
 // --- The footer of the phone layout, which shows when no window is open ---
-section('phone footer', async () => {
+section('phone footer', async ({ browser }) => {
   const uneven = [];
   for (const [width, height, rows] of [
     [360, 740, 2],
@@ -2626,7 +2631,7 @@ section('phone copy', async ({ context }) => {
 });
 
 // --- The Reader button of the phone layout ---
-section('phone reader button', async ({ context }) => {
+section('phone reader button', async ({ browser, context }) => {
   const slug = 'graphql-enums-are-unsafe';
   const toReader = {};
   let cutOff;
@@ -2690,7 +2695,7 @@ section('phone reader button', async ({ context }) => {
 });
 
 // --- Legacy ?retro=1 clears reader cookie ---
-section('legacy URL', async () => {
+section('legacy URL', async ({ browser }) => {
   const legacyContext = await browser.newContext();
   await legacyContext.addCookies([READER_COOKIE]);
   const legacy = await legacyContext.newPage();
@@ -3331,7 +3336,7 @@ section('browser resize', async ({ context }) => {
 });
 
 // --- Archive-agent intro (fresh context: no seen key) ---
-section('intro', async () => {
+section('intro', async ({ browser }) => {
   const introContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
@@ -3362,7 +3367,7 @@ section('intro', async () => {
 
 // It holds back the list of posts, so it has to be short. Behind another window
 // nobody sees it, so there it waits for the first visit to the archive.
-section('intro length', async () => {
+section('intro length', async ({ browser }) => {
   const played = {};
   for (const path of ['/', '/blog/graphql-enums-are-unsafe', '/contact']) {
     const freshContext = await browser.newContext({
@@ -3402,7 +3407,7 @@ section('intro length', async () => {
 });
 
 // --- Desktop wallpaper: paints and geometry across size + density ---
-section('wallpaper', async () => {
+section('wallpaper', async ({ browser }) => {
   // `viewport: null` leaves the density alone, and the override is cleared
   // between steps: Chromium only reports the first density override.
   const wallpaperContext = await browser.newContext({ viewport: null });
@@ -3582,7 +3587,6 @@ await Promise.all(
     while (queue.length > 0) timings.push(await runSection(queue.shift()));
   }),
 );
-await browser.close();
 
 console.log(
   `\nSlowest sections: ${timings
