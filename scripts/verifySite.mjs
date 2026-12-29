@@ -1809,13 +1809,18 @@ for (const slug of slugs) {
     waitUntil: 'domcontentloaded',
   });
   for (const mode of ['terminal', 'reader']) {
-    const boxes = await imagePage.evaluate((reader) => {
-      document.documentElement.toggleAttribute('data-reader', reader);
+    const boxes = await imagePage.evaluate((isReader) => {
+      document.documentElement.toggleAttribute('data-reader', isReader);
       return Array.from(
         document.querySelectorAll('.prose img[src^="/static/"]'),
         (img) => {
-          const { width, height } = img.getBoundingClientRect();
-          return { src: img.getAttribute('src'), width, height };
+          // Not getBoundingClientRect(): the window is still scaling up.
+          const { width, height } = getComputedStyle(img);
+          return {
+            src: img.getAttribute('src'),
+            width: Number.parseFloat(width),
+            height: Number.parseFloat(height),
+          };
         },
       );
     }, mode === 'reader');
