@@ -1,0 +1,116 @@
+---
+import PackageCommand from '@/components/desktop/PackageCommand.astro';
+import PixelIcon from '@/components/desktop/PixelIcon.astro';
+import npmDownloads from '@/data/npmDownloads.json';
+import { projects } from '@/data/projects';
+
+import type { ProjectPackage } from '@/data/projects';
+import type { TermPost } from '@/utils/retro';
+
+/**
+ * The projects on the desktop, under profile.txt, and in the About panel on
+ * phones. Each icon is a link to the project. desktopManager.ts opens a plain
+ * click as a window instead, with the content of the matching template.
+ */
+type Props = { posts: TermPost[] };
+
+const { posts } = Astro.props;
+
+const packageLinks = (npm?: ProjectPackage) =>
+  npm
+    ? [
+        { label: 'npm', url: `https://www.npmjs.com/package/${npm.name}` },
+        { label: 'npmx', url: `https://npmx.dev/package/${npm.name}` },
+      ]
+    : [];
+
+const compact = new Intl.NumberFormat('en', {
+  notation: 'compact',
+  maximumSignificantDigits: 2,
+});
+const month = new Date(npmDownloads.generatedAt).toLocaleDateString('en', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const monthly: Record<string, number> = npmDownloads.monthly;
+---
+
+<nav class="retro-terminal-projects" aria-label="Projects">
+  {
+    projects.map(({ id, url, tagline, icon, newUntil }) => (
+      <a
+        class="retro-terminal-project-icon"
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={tagline}
+        data-open-project={id}
+      >
+        <PixelIcon art={icon} />
+        <span class="retro-terminal-project-label">{id}</span>
+        {newUntil && Date.now() < Date.parse(newUntil) && (
+          <span class="retro-terminal-project-new" data-new-until={newUntil}>
+            new
+          </span>
+        )}
+      </a>
+    ))
+  }
+</nav>
+
+{
+  projects.map((project) => (
+    <template data-project-window={project.id}>
+      <div class="retro-terminal-legal-window retro-terminal-project">
+        <div class="retro-terminal-project-head">
+          <PixelIcon art={project.icon} />
+          <div>
+            <h1>{project.id}</h1>
+            <p>{project.tagline}</p>
+          </div>
+        </div>
+        <dl>
+          {project.facts.map(([label, value]) => (
+            <div>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+          {project.npm?.showDownloads && (
+            <div>
+              <dt>npm</dt>
+              <dd>
+                {compact.format(monthly[project.npm.name])} downloads a month (
+                {month})
+              </dd>
+            </div>
+          )}
+        </dl>
+        <p>{project.body}</p>
+        {project.npm && <PackageCommand npm={project.npm} />}
+        <p class="retro-terminal-project-links">
+          {[...project.links, ...packageLinks(project.npm)].map(({ label, url }) => (
+            <a href={url} target="_blank" rel="noopener noreferrer">
+              {label} ↗
+            </a>
+          ))}
+        </p>
+        {project.posts && (
+          <>
+            <h2>In the archive</h2>
+            <ul>
+              {posts
+                .filter(({ slug }) => project.posts?.includes(slug))
+                .map(({ slug, title }) => (
+                  <li>
+                    <a href={`/blog/${slug}`}>{title}</a>
+                  </li>
+                ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </template>
+  ))
+}

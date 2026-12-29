@@ -38,9 +38,16 @@ test('the pre-hydration home window uses the same bands as termVerticalGeom', ()
   const rule = css.match(
     /\.retro-terminal-window--ssr:where\(\[data-retro-window-id='term'\]\)\s*\{([^}]*)\}/,
   )[1];
-  const { top, bottom } = DEFAULT_TERM_INSETS;
+  const { top, bottom, left } = DEFAULT_TERM_INSETS;
   assert.ok(rule.includes(`--retro-term-top: ${top}px;`), 'card band');
   assert.ok(rule.includes(`--retro-term-bottom: ${bottom}px;`), 'footer band');
+  assert.ok(rule.includes(`--retro-term-left: ${left}px;`), 'icon band');
+  assert.ok(
+    rule.includes(
+      `calc(100vw - var(--retro-term-left) - ${WINDOW_EDGE_MARGIN}px)`,
+    ),
+    'no wider than the room beside the icons',
+  );
   assert.ok(rule.includes(`${TERM_MAX_H}px`), 'same maximum height');
   assert.match(
     rule,

@@ -696,6 +696,292 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
   );
 }
 
+// --- The icons of the projects ---
+{
+  const post = '/blog/graphql-enums-are-unsafe';
+  const icons = '[data-open-project]';
+  const desk = await context.newPage();
+  const open = async (path, width, height) => {
+    await desk.setViewportSize({ width, height });
+    await desk.goto(`${BASE}${path}`);
+    await desk.waitForFunction(() => window.__osReady === true);
+  };
+  const address = async () =>
+    `${await desk.evaluate(() => location.pathname)} ${await desk.title()}`;
+  const settle = () => desk.waitForTimeout(400);
+
+  await open('/', 1280, 720);
+  const home = await address();
+  const wrong = [];
+  for (const icon of await desk.locator(icons).all()) {
+    const id = await icon.getAttribute('data-open-project');
+    await icon.focus();
+    await desk.keyboard.press('Enter');
+    const front = desk.locator('.retro-terminal-window--active');
+    const heading = await front.locator('h1').textContent();
+    const links = await front.locator('a[href^="https://"]').count();
+    const stays = (await address()) === home;
+    await desk.keyboard.press('Escape');
+    const isBack = await icon.evaluate((el) => el === document.activeElement);
+    if (heading !== id || links === 0 || !stays || !isBack) {
+      wrong.push(`${id}: ${JSON.stringify({ heading, links, stays, isBack })}`);
+    }
+  }
+  check(
+    'every project icon opens its window, and gets the focus back',
+    wrong.length === 0 && (await desk.locator(icons).count()) > 0,
+    wrong.join(', '),
+  );
+
+  // The choice applies to the windows that are open, to the next ones, and to
+  // the next visit.
+  const install = async (id) => {
+    const front = `[data-retro-window-id="project:${id}"]`;
+    if ((await desk.locator(front).count()) === 0) {
+      await desk.click(`[data-open-project="${id}"]`);
+    }
+    return desk.locator(`${front} [data-package-command]`).textContent();
+  };
+  const commands = [await install('bundlewatch')];
+  const copy = desk.locator('.retro-terminal-window--active .copy-code-button');
+  await copy.click();
+  await settle();
+  const copied = await desk.evaluate(() => navigator.clipboard.readText());
+  await desk.focus('[data-retro-window-id="project:bundlewatch"] :checked');
+  await desk.keyboard.press('ArrowRight');
+  commands.push(await install('bundlewatch'), await install('bilan'));
+  await desk.locator('.retro-terminal-window--active :checked').focus();
+  await desk.keyboard.press('Escape');
+  const closes = await desk.locator('[data-retro-window-id="project:bilan"]').count();
+  await desk.reload();
+  await desk.waitForFunction(() => window.__osReady === true);
+  commands.push(await install('react-native-url-polyfill'));
+  check(
+    'the copy button of an install command copies only the command',
+    copied === commands[0],
+    copied,
+  );
+  check(
+    'the package manager picker changes every install command, and is remembered',
+    closes === 0 &&
+      commands.join() ===
+        [
+          'npm install --save-dev bundlewatch',
+          'pnpm add --save-dev bundlewatch',
+          'pnpm dlx github-bilan owner/name --open',
+          'pnpm add react-native-url-polyfill',
+        ].join(),
+    commands.join(', '),
+  );
+
+  await open('/', 1440, 900);
+  const row = desk.locator('[data-log-index]').nth(3);
+  await row.focus();
+  await desk.keyboard.press('Enter');
+  await settle();
+  await desk.keyboard.press('Escape');
+  check(
+    'closing a post gives the focus back to its row in the archive',
+    await row.evaluate((el) => el === document.activeElement),
+  );
+
+  // Neither the projects nor the latest PRs have a page of their own.
+  await open(post, 1440, 900);
+  const postAddress = await address();
+  const seen = [];
+  const press = async (selector) => {
+    // The post covers some links of the profile card.
+    await desk.locator(selector).first().dispatchEvent('click');
+    await settle();
+    seen.push(await address());
+  };
+  await press(icons);
+  await press(`${icons}:last-of-type`);
+  await press('[data-open-prs]');
+  await press(icons);
+  for (let i = 0; i < 3; i++) {
+    await desk.keyboard.press('Escape');
+    await settle();
+    seen.push(await address());
+  }
+  check(
+    'windows without a page keep the address and title of the post behind them',
+    seen.every((now) => now === postAddress),
+    seen.find((now) => now !== postAddress),
+  );
+
+  const covered = [];
+  for (const [width, height] of [
+    [640, 900],
+    [820, 1180],
+    [901, 700],
+    [1024, 768],
+    [1280, 720],
+    [1440, 900],
+  ]) {
+    await open('/', width, height);
+    await settle();
+    const room = await desk.evaluate(
+      () =>
+        document
+          .querySelector('[data-retro-window-id="term"]')
+          .getBoundingClientRect().left -
+        document
+          .querySelector('.retro-terminal-projects')
+          .getBoundingClientRect().right,
+    );
+    if (!(room > 0)) covered.push(`${width}px: ${room}`);
+  }
+  check(
+    'the archive opens beside the project icons',
+    covered.length === 0,
+    covered.join(', '),
+  );
+
+  // A post covers part of the desktop on tablets, and all of it on phones.
+  const hidden = [];
+  for (const [width, height] of [
+    [820, 1180],
+    [390, 844],
+  ]) {
+    await open(post, width, height);
+    await settle();
+    let stops = 0;
+    // From the end of the page backwards, over the whole desktop.
+    await desk.locator('.retro-terminal-footer').evaluate((footer) => {
+      const last = document.createElement('button');
+      footer.after(last);
+      last.focus();
+    });
+    for (; stops < 40; stops++) {
+      await desk.keyboard.press('Shift+Tab');
+      const link = await desk.evaluate(() => {
+        const el = document.activeElement;
+        if (!el.matches('.retro-terminal-desktop > :not(.retro-terminal-window) a')) {
+          return el === document.body ? 'end' : '';
+        }
+        const isVisible = [...el.getClientRects()].some(
+          ({ left, top, width: w, height: h }) =>
+            [0.05, 0.5, 0.95].some((at) =>
+              el.contains(
+                document.elementFromPoint(left + w * at, top + h * at),
+              ),
+            ),
+        );
+        return isVisible ? '' : `${el.textContent.trim()} is hidden`;
+      });
+      if (link === 'end') break;
+      if (link) hidden.push(`${width}px: ${link}`);
+    }
+    if (stops === 0) hidden.push(`${width}px: nothing to focus`);
+  }
+  check(
+    'the Tab key skips the links that a window hides',
+    hidden.length === 0,
+    hidden.join(', '),
+  );
+  // Windows of the same kind open in the same place, on top of each other.
+  await open('/', 1440, 900);
+  const inert = () =>
+    desk.$$eval('.retro-terminal-window[inert]', (wins) =>
+      wins.map((win) => win.dataset.retroWindowId).join(),
+    );
+  await desk.click('[data-open-project="bundlewatch"]');
+  await desk.click('[data-open-project="bilan"]');
+  const stacked = await inert();
+  // `hover` waits for the end of the opening motion, so that the press lands on
+  // the title bar.
+  const titlebar = desk.locator(
+    '[data-retro-window-id="project:bilan"] .retro-terminal-titlebar',
+  );
+  await titlebar.hover({ position: { x: 200, y: 10 } });
+  const handle = await titlebar.boundingBox();
+  await desk.mouse.down();
+  await desk.mouse.move(handle.x + 240, handle.y + 50, { steps: 4 });
+  await desk.mouse.up();
+  const apart = await inert();
+  check(
+    'a window that is hidden behind another one is out of reach, until it shows',
+    stacked === 'project:bundlewatch' && apart === '',
+    JSON.stringify({ stacked, apart }),
+  );
+
+  // The column of icons scrolls in a short browser window.
+  await open('/', 1280, 720);
+  await desk.click('[data-open-project="bilan"]');
+  await desk.setViewportSize({ width: 1280, height: 400 });
+  await settle();
+  await desk.keyboard.press('Escape');
+  const back = await desk.evaluate(() => {
+    const icon = document.activeElement;
+    const { bottom } = icon.getBoundingClientRect();
+    const column = icon.parentElement.getBoundingClientRect();
+    return [icon.dataset.openProject, bottom <= column.bottom + 1].join();
+  });
+  check(
+    'an icon that gets the focus back is scrolled into view',
+    back === 'bilan,true',
+    back,
+  );
+
+  // On its side, a phone has to scroll the About panel to show the icons.
+  const sideways = await browser.newContext({
+    viewport: { width: 844, height: 390 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const lying = await sideways.newPage();
+  await lying.goto(BASE);
+  await lying.waitForFunction(() => window.__osReady === true);
+  await lying.tap('[data-profile-toggle]');
+  const reached = [];
+  for (let i = 0; i < 20; i++) {
+    await lying.keyboard.press('Tab');
+    const id = await lying.evaluate(
+      () => document.activeElement.dataset.openProject,
+    );
+    if (id) reached.push(id);
+  }
+  check(
+    'the Tab key reaches the project icons on a phone on its side',
+    reached.length > 0 && reached.length === (await lying.locator(icons).count()),
+    reached.join(', '),
+  );
+  await sideways.close();
+
+  // Whether or not the page still comes with a badge.
+  await desk.clock.setFixedTime(new Date('2100-01-01'));
+  await open('/', 1280, 720);
+  check(
+    'the badge of a new project goes away on its date, without a new build',
+    (await desk.locator('[data-new-until]').count()) === 0,
+  );
+  await desk.close();
+
+  const missing = [];
+  for (const width of [320, 390, 1280]) {
+    const plainContext = await browser.newContext({
+      viewport: { width, height: 844 },
+      javaScriptEnabled: false,
+    });
+    const plain = await plainContext.newPage();
+    await plain.goto(BASE);
+    for (const icon of await plain.locator(icons).all()) {
+      const box = await icon.boundingBox();
+      const href = await icon.getAttribute('href');
+      if (!box || box.x + box.width > width || !href.startsWith('https://')) {
+        missing.push(`${width}px: ${href}`);
+      }
+    }
+    await plainContext.close();
+  }
+  check(
+    'without JavaScript, the project icons are links on every screen',
+    missing.length === 0,
+    missing.join(', '),
+  );
+}
+
 // --- Maximized is a choice: an empty desktop must not turn it on ---
 {
   const tab = await context.newPage();

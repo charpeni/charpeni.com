@@ -1,5 +1,6 @@
 ---
 import PostActions from '@/components/desktop/PostActions.astro';
+import ProjectIcons from '@/components/desktop/ProjectIcons.astro';
 import TermLog from '@/components/desktop/TermLog.astro';
 import Window from '@/components/desktop/Window.astro';
 import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
@@ -202,6 +203,8 @@ const termFitW = termFitWidth(posts);
           data-open-github>contributions</a
         >
       </div>
+      {/* In the card, because on phones the icons are part of it. */}
+      <ProjectIcons posts={posts} />
     </aside>
 
     <footer class="retro-terminal-footer">

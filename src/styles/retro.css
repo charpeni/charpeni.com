@@ -208,7 +208,9 @@
   height: min(80vh, 620px);
 }
 /* termGeom: min(80vw, fit-to-content width) — the fit width depends on the
- * post titles, so DesktopShell.astro passes it as a custom property.
+ * post titles, so DesktopShell.astro passes it as a custom property. It is
+ * centred only when that keeps it clear of the project icons
+ * (--retro-term-left), as in termHorizontalGeom.
  * Vertically it mirrors termVerticalGeom: the window fills the band between
  * the profile card (--retro-term-top) and the footer (--retro-term-bottom),
  * between 400px and 620px tall, and is centred only when that keeps it
@@ -220,6 +222,7 @@
 .retro-terminal-window--ssr:where([data-retro-window-id='term']) {
   --retro-term-top: 201px;
   --retro-term-bottom: 106px;
+  --retro-term-left: 164px;
   --retro-term-h: clamp(
     160px,
     max(
@@ -228,8 +231,15 @@
     ),
     min(80vh, 620px)
   );
-  width: min(80vw, calc(100vw - 40px), var(--retro-term-fit-w, 100vw));
+  --retro-term-w: min(
+    80vw,
+    var(--retro-term-fit-w, 100vw),
+    calc(100vw - var(--retro-term-left) - 20px)
+  );
+  width: var(--retro-term-w);
   height: var(--retro-term-h);
+  left: max(var(--retro-term-left), calc((100vw - var(--retro-term-w)) / 2));
+  right: auto;
   top: max(
     20px,
     min(
@@ -238,7 +248,7 @@
     )
   );
   bottom: auto;
-  margin-block: 0;
+  margin: 0;
 }
 /* Up to 900px wide the card moves up and its links wrap onto a second line,
  * and the footer sits lower. The manager measures the real card; these are
@@ -248,6 +258,7 @@
   .retro-terminal-window--ssr:where([data-retro-window-id='term']) {
     --retro-term-top: 204px;
     --retro-term-bottom: 94px;
+    --retro-term-left: 124px;
   }
 }
 .retro-terminal-window--ssr:where([data-retro-window-id^='show:']),
@@ -510,6 +521,205 @@
   white-space: nowrap;
 }
 
+/* The project icons: a column under profile.txt. It is a child of the card,
+ * which keeps the column level with it, and which holds the icons on phones.
+ * The column scrolls when the browser is too short for all of them. */
+.retro-terminal-projects {
+  position: absolute;
+  /* 14px beside the card and 14px under profile.txt, past the card's border. */
+  top: 109px;
+  right: calc(100% + 17px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 96px;
+  max-height: calc(100vh - 56px - 109px - 16px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.retro-terminal-project-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 4px 6px;
+  border: 1px dotted transparent;
+  color: #2a2a2a;
+  text-align: center;
+  text-decoration: none;
+  user-select: none;
+}
+.retro-terminal-project-icon svg {
+  /* 16 cells of 3px, the size of the wallpaper's. */
+  width: 48px;
+  height: 48px;
+  filter: drop-shadow(3px 3px 0 rgba(122, 113, 96, 0.22));
+}
+.retro-terminal-project-label {
+  padding: 1px 4px;
+  /* Paper under the text, for the wallpaper behind it. */
+  background: #fbf6e9;
+  font-size: 10px;
+  line-height: 1.3;
+}
+.retro-terminal-project-new {
+  position: absolute;
+  top: 4px;
+  /* On the corner of the logo, at any width of the icon. */
+  left: calc(50% + 14px);
+  padding: 0 3px;
+  border: 1px solid #d4c9a8;
+  background: #fbf6e9;
+  color: #b45309;
+  font-size: 9px;
+  line-height: 12px;
+}
+.retro-terminal-project-icon:hover {
+  border-color: #b45309;
+  background: rgba(180, 83, 9, 0.08);
+}
+.retro-terminal-project-icon:focus-visible {
+  outline: 2px solid #b45309;
+  outline-offset: -2px;
+}
+.retro-terminal-project-icon:hover .retro-terminal-project-label,
+.retro-terminal-project-icon:focus-visible .retro-terminal-project-label {
+  background: #b45309;
+  color: #fbf6e9;
+}
+
+/* Its window */
+.retro-terminal-project {
+  color: #5a5345;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.retro-terminal-project-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.retro-terminal-project-head svg {
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+.retro-terminal-project h1 {
+  color: #2a2a2a;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.retro-terminal-project dl {
+  margin: 16px 0;
+  padding: 8px 0;
+  border-block: 1px solid #d4c9a8;
+}
+.retro-terminal-project dl > div {
+  display: grid;
+  grid-template-columns: 9ch 1fr;
+  gap: 12px;
+}
+.retro-terminal-project dt {
+  color: #7a7160;
+}
+.retro-terminal-project dd {
+  color: #2a2a2a;
+  font-weight: 700;
+}
+/* Looks like the code blocks of the posts, with the picker as its header. */
+.retro-terminal-install {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  border: 1px solid #2a2a2a;
+  background: #f4ecd8;
+  box-shadow: 2px 3px 0 rgba(122, 113, 96, 0.16);
+}
+.retro-terminal-install label {
+  /* Holds its hidden radio button. */
+  position: relative;
+  cursor: pointer;
+}
+.retro-terminal-install label span {
+  display: block;
+  padding: 3px 12px;
+  color: #5a5345;
+  font-size: 12px;
+}
+.retro-terminal-install label:hover span {
+  color: #9a4f00;
+}
+.retro-terminal-install input:checked + span {
+  background: #b45309;
+  color: #fbf6e9;
+}
+.retro-terminal-install input:focus-visible + span {
+  outline: 2px solid #b45309;
+  outline-offset: 2px;
+}
+.retro-terminal-install .code-block {
+  position: relative;
+  flex: 1 0 100%;
+  border-top: 1px solid #2a2a2a;
+  background: #fffaf0;
+}
+.retro-terminal-install pre {
+  min-height: 0;
+  padding: 10px 48px 10px 12px;
+  color: #2a2a2a;
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  overflow-x: auto;
+}
+.retro-terminal-install pre::before {
+  content: '$ ';
+  color: #7a7160;
+}
+.retro-terminal-install code {
+  font: inherit;
+}
+.retro-terminal-install .copy-code-button {
+  top: 7px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid #d4c9a8;
+  border-radius: 0;
+  background: #fffaf0;
+  color: #7a7160;
+  opacity: 1;
+}
+.retro-terminal-install .copy-code-button:hover {
+  background: #f4ecd8;
+  color: #b45309;
+}
+.retro-terminal-project-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 14px;
+}
+.retro-terminal-project a {
+  color: #b45309;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.retro-terminal-project a:hover {
+  color: #9a4f00;
+}
+.retro-terminal-project h2 {
+  margin-top: 18px;
+  color: #7a7160;
+}
+.retro-terminal-project li {
+  margin-top: 4px;
+}
+
 .retro-terminal-footer {
   position: absolute;
   right: 64px;
@@ -569,6 +779,17 @@
   .retro-terminal-profile-icon-glyph {
     width: 46px;
     height: 46px;
+  }
+  .retro-terminal-projects {
+    top: 97px;
+    right: calc(100% + 19px);
+    width: 84px;
+  }
+  .retro-terminal-project-icon {
+    padding-inline: 0;
+  }
+  .retro-terminal-project-label {
+    padding-inline: 1px;
   }
   .retro-terminal-footer {
     right: 24px;
@@ -1831,7 +2052,7 @@
     display: block;
     width: auto;
     max-width: none;
-    max-height: 184px;
+    max-height: 268px;
     padding: 12px 14px;
     overflow: auto;
     font-size: 10px;
@@ -1850,9 +2071,59 @@
     margin-top: 7px;
     white-space: normal;
   }
+  /* A row at the end of the About panel. */
+  .retro-terminal-projects {
+    position: static;
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 4px;
+    width: auto;
+    max-height: none;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #d4c9a8;
+    overflow: visible;
+  }
+  .retro-terminal-project-icon {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 5px;
+    padding: 5px 0;
+  }
+  .retro-terminal-project-icon svg {
+    width: 32px;
+    height: 32px;
+    filter: none;
+  }
+  .retro-terminal-install label {
+    flex: 1;
+    text-align: center;
+  }
+  .retro-terminal-install label span {
+    padding-block: 12px;
+  }
+  .retro-terminal-install pre {
+    padding-block: 12px;
+    font-size: 11px;
+  }
+  .retro-terminal-install .copy-code-button {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    border: 0;
+  }
+  .retro-terminal-project-label {
+    padding: 0;
+    font-size: 9px;
+  }
+  .retro-terminal-project-new {
+    top: 0;
+    left: calc(50% + 10px);
+  }
   .retro-terminal-desktop--profile-open
     .retro-terminal-window[data-retro-window-id='term'] {
-    top: 252px;
+    top: 336px;
   }
   .retro-terminal-desktop--empty .retro-terminal-footer {
     right: 12px;
@@ -2179,6 +2450,7 @@
   .retro-terminal-profile-icon,
   .retro-terminal-desktop:not(.retro-terminal-desktop--empty)
     .retro-terminal-profile,
+  .retro-terminal-projects,
   .retro-terminal-footer,
   .retro-terminal-launcher,
   .retro-terminal-exit,
@@ -2188,6 +2460,7 @@
   .retro-terminal-resize,
   .retro-terminal-window--active .retro-terminal-show-actions,
   .retro-terminal-prose .copy-code-button,
+  .retro-terminal-install .copy-code-button,
   .retro-terminal-comments {
     display: none;
   }

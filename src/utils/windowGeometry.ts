@@ -41,12 +41,12 @@ export function clampWindowHeight(vh: number, h: number): number {
 }
 
 /**
- * Vertical bands the home (archive) window stays out of, measured from the
- * top and bottom edges of the viewport. The profile card sits in the top band
- * and the footer in the bottom one. Both live on the desktop, behind every
- * window, so a window placed over them hides them.
+ * Bands the home (archive) window stays out of, measured from the edges of
+ * the viewport. The profile card sits in the top band, the footer in the
+ * bottom one, and the project icons in the left one. They all live on the
+ * desktop, behind every window, so a window placed over them hides them.
  */
-export type TermInsets = { top: number; bottom: number };
+export type TermInsets = { top: number; bottom: number; left: number };
 
 /** Breathing room between the home window and the card / footer. */
 export const TERM_INSET_GAP = 16;
@@ -55,13 +55,17 @@ export const TERM_INSET_GAP = 16;
  * Bands for the desktop layout (viewports wider than 900px), where the card
  * and the footer have a fixed size: the card starts 56px from the top and is
  * 129px tall, the footer is 58px tall and sits 32px from the bottom, plus the
- * gap on each side. The pre-hydration CSS (retro.css, `--ssr`) hard-codes the
- * same two numbers. The window manager measures the real elements instead,
+ * gap on each side. The icons end where the card starts, 164px from the left.
+ * The pre-hydration CSS (retro.css, `--ssr`) hard-codes the same numbers. The window manager measures the real elements instead,
  * which yields these values on desktop and the right ones on narrower
  * viewports, where the card's links wrap and make it taller (the CSS
  * approximates those with a second pair under its 900px media query).
  */
-export const DEFAULT_TERM_INSETS: TermInsets = { top: 201, bottom: 106 };
+export const DEFAULT_TERM_INSETS: TermInsets = {
+  top: 201,
+  bottom: 106,
+  left: 164,
+};
 
 export const TERM_MAX_H = 620;
 /** Below this the archive shows too few rows to browse (about eight at
@@ -131,6 +135,17 @@ export function githubGeom(vw: number, vh: number): WinGeom {
   };
 }
 
+export function projectGeom(vw: number, vh: number): WinGeom {
+  const w = Math.max(MIN_W, Math.min(560, vw - 48));
+  const h = clampWindowHeight(vh, Math.min(470, vh - 48));
+  return {
+    x: Math.max(20, Math.round((vw - w) / 2)),
+    y: Math.max(20, Math.round((vh - h) / 2)),
+    w,
+    h,
+  };
+}
+
 export function legalGeom(vw: number, vh: number): WinGeom {
   const w = Math.max(MIN_W, Math.min(740, vw - 48));
   const h = clampWindowHeight(
@@ -154,6 +169,23 @@ export function notFoundGeom(vw: number, vh: number): WinGeom {
     w,
     h,
   };
+}
+
+/**
+ * Horizontal placement of the home window: centred, unless that would cover
+ * the icons on its left. Then it starts right beside them, in line with the
+ * profile card. Pure — unit-tested.
+ */
+export function termHorizontalGeom(
+  vw: number,
+  fitW: number,
+  left: number = DEFAULT_TERM_INSETS.left,
+): { x: number; w: number } {
+  const w = Math.max(
+    MIN_W,
+    Math.min(Math.round(vw * 0.8), fitW, vw - left - WINDOW_EDGE_MARGIN),
+  );
+  return { x: Math.max(left, Math.round((vw - w) / 2)), w };
 }
 
 /** New top-left after a titlebar drag, clamped so the window can't leave the
@@ -190,6 +222,16 @@ export function clampResize(
     w: Math.max(MIN_W, Math.min(origin.w + dx, vw - origin.x)),
     h: Math.min(Math.max(MIN_H, origin.h + dy), maxH),
   };
+}
+
+/** Whether `front` hides all of `back`. Pure — unit-tested. */
+export function hidesAll(front: WinGeom, back: WinGeom): boolean {
+  return (
+    front.x <= back.x &&
+    front.y <= back.y &&
+    front.x + front.w >= back.x + back.w &&
+    front.y + front.h >= back.y + back.h
+  );
 }
 
 /** Clamp a cursor index into [0, length-1] (empty list → 0). Pure. */

@@ -1,0 +1,45 @@
+---
+import { COPY_ICON } from '@/scripts/copyCode';
+import { PACKAGE_MANAGERS, packageCommand } from '@/utils/packageManagers';
+
+import type { ProjectPackage } from '@/data/projects';
+
+/** A code block with a picker for the package manager. The scripts are
+ * packageManagerPicker.ts, and Enhancer.astro for the copy button. */
+type Props = { npm: ProjectPackage };
+
+const { name, use, args } = Astro.props.npm;
+const commands = PACKAGE_MANAGERS.map((manager) => ({
+  manager,
+  command: packageCommand(manager, use, name, args),
+}));
+---
+
+<fieldset class="retro-terminal-install" data-package-manager>
+  <legend class="sr-only">Package manager</legend>
+  {
+    commands.map(({ manager, command }, index) => (
+      <label>
+        <input
+          class="sr-only"
+          type="radio"
+          name={`package-manager-${name}`}
+          value={manager}
+          checked={index === 0}
+          data-command={command}
+        />
+        <span>{manager}</span>
+      </label>
+    ))
+  }
+  <div class="code-block">
+    <pre aria-live="polite"><code data-package-command>{commands[0].command}</code></pre>
+    <button
+      type="button"
+      class="copy-code-button"
+      aria-label="Copy command to clipboard"
+      title="Copy command to clipboard"
+      set:html={COPY_ICON}
+    />
+  </div>
+</fieldset>
