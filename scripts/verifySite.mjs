@@ -2220,7 +2220,7 @@ check(
       return {
         chrome: [
           ...document.querySelectorAll(
-            '.retro-terminal-wallpaper, .retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-copy-mobile, .copy-code-button',
+            '.retro-terminal-wallpaper, .retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-show-actions, .copy-code-button',
           ),
         ]
           .filter((el) => el.checkVisibility())
@@ -2301,11 +2301,11 @@ check(
     waitUntil: 'networkidle',
   });
   await phone.waitForFunction(() => window.__osReady === true);
-  const copy = phone.locator('.retro-terminal-copy-mobile');
+  const copy = phone.locator('[data-copy-markdown]');
   // The button, and the hint in the status bar.
   const labels = () =>
     phone.evaluate(() =>
-      ['.retro-terminal-copy-mobile', '[data-show-status-hint]']
+      ['[data-copy-markdown]', '[data-show-status-hint]']
         .map((selector) => document.querySelector(selector).textContent.trim())
         .join(' / '),
     );
@@ -2314,7 +2314,7 @@ check(
     await phone
       .waitForFunction(
         () =>
-          document.querySelector('.retro-terminal-copy-mobile').textContent ===
+          document.querySelector('[data-copy-markdown]').textContent ===
           'Copied',
         null,
         { timeout: 5_000 },
@@ -2338,6 +2338,70 @@ check(
     seen.join(' → '),
   );
   await phone.close();
+}
+
+// --- The Reader button of the phone layout ---
+{
+  const slug = 'graphql-enums-are-unsafe';
+  const toReader = {};
+  let cutOff;
+  for (const javaScriptEnabled of [true, false]) {
+    const phoneContext = await browser.newContext({
+      viewport: { width: 320, height: 700 },
+      reducedMotion: 'reduce',
+      javaScriptEnabled,
+    });
+    const phone = await phoneContext.newPage();
+    // With JavaScript, from a post opened in the page: its header is not the
+    // one that comes with the document.
+    await phone.goto(`${BASE}/${javaScriptEnabled ? '' : `blog/${slug}`}`);
+    if (javaScriptEnabled) {
+      await phone.waitForFunction(() => window.__osReady === true);
+      await phone.click(`[data-log-index][href="/blog/${slug}"]`);
+    }
+    const button = phone.locator('.retro-terminal-show-actions [value="reader"]');
+    await button.waitFor();
+    const { x, width, height } = await button.boundingBox();
+    const floating = await phone.locator('.retro-terminal-exit').isVisible();
+    await Promise.all([phone.waitForEvent('load'), button.click()]);
+    toReader[javaScriptEnabled ? 'with' : 'without'] =
+      !floating &&
+      x + width <= 320 &&
+      width >= 44 &&
+      height >= 44 &&
+      new URL(phone.url()).pathname === `/blog/${slug}` &&
+      (await phone.locator('footer.site').count()) === 1;
+    if (!javaScriptEnabled) {
+      // With an address that is longer than the screen is wide.
+      await phoneContext.clearCookies();
+      await phone.goto(`${BASE}/blog/testing-typescript-types-part-2`);
+      cutOff = await phone.$$eval('.retro-terminal-prose :is(p, li)', (blocks) =>
+        blocks
+          .filter((block) => {
+            // The box of a block ends at the screen, its text may not.
+            const text = document.createRange();
+            text.selectNodeContents(block);
+            return [...text.getClientRects()].some(({ right }) => right > innerWidth);
+          })
+          .map((block) => block.textContent.trim().slice(0, 60)),
+      );
+    }
+    await phoneContext.close();
+  }
+  const wide = await context.newPage();
+  await wide.goto(`${BASE}/blog/${slug}`);
+  const onDesktop = await wide.locator('.retro-terminal-show-actions').isVisible();
+  await wide.close();
+  check(
+    'a post on a phone has one button to reader mode, with and without JavaScript',
+    toReader.with && toReader.without && !onDesktop,
+    JSON.stringify({ ...toReader, onDesktop }),
+  );
+  check(
+    'without JavaScript, a post fits the narrowest phones',
+    cutOff.length === 0,
+    cutOff.join(', '),
+  );
 }
 
 // --- Legacy ?retro=1 clears reader cookie ---

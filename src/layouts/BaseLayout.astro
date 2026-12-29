@@ -195,6 +195,7 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
         body {
           overflow: auto !important;
           height: auto !important;
+          min-width: 0 !important;
         }
         .retro-terminal-shell {
           position: static !important;
@@ -258,6 +259,10 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
            resting visible state — otherwise whole windows stay invisible. */
         .retro-terminal-shell * {
           animation: none !important;
+        }
+        /* Long addresses, on the narrowest screens. */
+        .retro-terminal-prose {
+          overflow-wrap: anywhere;
         }
         .retro-terminal-window,
         .retro-terminal-profile,
