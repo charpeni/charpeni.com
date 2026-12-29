@@ -14,8 +14,8 @@ import { visit } from 'unist-util-visit';
  * ~1MB of JS for a static picture.
  *
  * The generator strips Mermaid's own theme <style>, so the inline SVG is
- * colored by the `.mermaid-diagram` rules in src/styles/app.css and follows
- * the reader light/dark toggle and the retro skin.
+ * colored by the `.mermaid-diagram` rules in src/styles/figures.css, which
+ * retro.css changes for the terminal.
  */
 
 export const MERMAID_DIR = fileURLToPath(
