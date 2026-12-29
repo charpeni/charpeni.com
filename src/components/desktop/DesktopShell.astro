@@ -358,6 +358,13 @@ const termFitW = termFitWidth(posts);
                 file known to the archive.
               </p>
               <p>The object may have moved, or it never existed.</p>
+              {/* Also for AI agents, which read the HTML. */}
+              <p>
+                <strong>hint:</strong> every post is in <a href="/llms.txt"
+                  >/llms.txt</a>, <a href="/sitemap-index.xml"
+                  >/sitemap-index.xml</a> and <a href="/blog/rss.xml"
+                  >/blog/rss.xml</a>.
+              </p>
               <a href="/" class="retro-terminal-not-found-link">
                 cd / <span aria-hidden="true">→</span>
               </a>

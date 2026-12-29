@@ -2572,7 +2572,11 @@ for (const path of ['/nope', '/blog/nope', '/blog/nope.md', '/blog/nope/content'
   if (
     negotiated !== '404 text/html' ||
     !secure ||
-    !body.includes('data-retro-window-id="not-found"')
+    !body.includes('data-retro-window-id="not-found"') ||
+    // Where to look next, also for AI agents.
+    !['/llms.txt', '/sitemap-index.xml'].every((link) =>
+      body.includes(`href="${link}"`),
+    )
   ) {
     missingHtml.push(`${path}: ${negotiated}, ${body.length} bytes`);
   }
