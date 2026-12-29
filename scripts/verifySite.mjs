@@ -2375,12 +2375,15 @@ check(
       // With an address that is longer than the screen is wide.
       await phoneContext.clearCookies();
       await phone.goto(`${BASE}/blog/testing-typescript-types-part-2`);
-      cutOff = await phone.$$eval(
-        '.retro-terminal-prose p a, .retro-terminal-prose li a',
-        (links) =>
-          links
-            .filter((link) => link.getBoundingClientRect().right > innerWidth)
-            .map((link) => link.textContent),
+      cutOff = await phone.$$eval('.retro-terminal-prose :is(p, li)', (blocks) =>
+        blocks
+          .filter((block) => {
+            // The box of a block ends at the screen, its text may not.
+            const text = document.createRange();
+            text.selectNodeContents(block);
+            return [...text.getClientRects()].some(({ right }) => right > innerWidth);
+          })
+          .map((block) => block.textContent.trim().slice(0, 60)),
       );
     }
     await phoneContext.close();
