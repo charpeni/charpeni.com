@@ -16,19 +16,14 @@ jobs:
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - &node
-        name: Use Node.js
-        id: node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # Node.js in the version of .nvmrc, pnpm in the one of package.json, and the
+      # dependencies. No cache: restoring it takes as long as this download.
+      - &setup
+        name: Install Node.js, pnpm and the dependencies
+        id: setup
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version-file: '.nvmrc'
-      # Corepack comes with Node.js 24 and reads the version of pnpm from
-      # package.json. No cache: restoring it takes as long as this download.
-      - &install
-        name: Install dependencies
-        run: |
-          corepack enable pnpm
-          pnpm install
+          node-version-file: .nvmrc
       # Each one runs even when another one fails, to report everything at once.
       - name: Lint
         run: pnpm lint
@@ -53,8 +48,7 @@ jobs:
     name: build and verify (${{ matrix.shard }}/${{ strategy.job-total }})
     steps:
       - *checkout
-      - *node
-      - *install
+      - *setup
       # Resizing the images is half of a cold build. buildImageMeta() compares
       # the images themselves, so an older cache only misses what changed.
       - name: Cache resized images
@@ -63,8 +57,8 @@ jobs:
           path: |
             public/_opt
             src/generated/imageMeta.json
-          key: images-${{ runner.os }}-node${{ steps.node.outputs.node-version }}-${{ hashFiles('astro.config.mjs', 'src/lib/isAnimatedImage.ts', 'pnpm-lock.yaml') }}-${{ hashFiles('public/static/images/**') }}
-          restore-keys: images-${{ runner.os }}-node${{ steps.node.outputs.node-version }}-${{ hashFiles('astro.config.mjs', 'src/lib/isAnimatedImage.ts', 'pnpm-lock.yaml') }}-
+          key: images-${{ runner.os }}-node${{ steps.setup.outputs.runtime-version }}-${{ hashFiles('astro.config.mjs', 'src/lib/isAnimatedImage.ts', 'pnpm-lock.yaml') }}-${{ hashFiles('public/static/images/**') }}
+          restore-keys: images-${{ runner.os }}-node${{ steps.setup.outputs.runtime-version }}-${{ hashFiles('astro.config.mjs', 'src/lib/isAnimatedImage.ts', 'pnpm-lock.yaml') }}-
       # Without --with-deps: the runner has the libraries that Chromium needs, and
       # the fonts it would add with apt (Chinese, Thai…) aren't used here.
       - name: Build, and install Chromium meanwhile
