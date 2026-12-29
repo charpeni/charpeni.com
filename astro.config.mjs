@@ -115,8 +115,8 @@ async function buildImageMeta() {
     // First run or corrupt cache — rebuild everything.
   }
 
-  // Check needs the full JSON shape, but does not consume encoded WebPs.
-  const metadataOnly = process.argv[2] === 'check';
+  // The type check needs the full JSON shape, but not the encoded WebPs.
+  const metadataOnly = process.argv[2] === 'sync';
   // Two extensions with the same stem can target the same WebP. Preserve
   // the original processing order if such a pair is ever introduced.
   const inputs = [...referenced];

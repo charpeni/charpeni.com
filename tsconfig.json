@@ -7,6 +7,11 @@
       "@/*": ["./src/*"]
     }
   },
+  // `tsc` is TypeScript 7, installed as `@typescript/native`. The package
+  // `typescript` stays at 6, because Twoslash needs its JavaScript API.
+  "contentMappers": [
+    { "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }
+  ],
   "include": [".astro/types.d.ts", "src/**/*", "tests/**/*"],
   "exclude": ["dist", "node_modules"]
 }
