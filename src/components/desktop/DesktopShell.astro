@@ -248,7 +248,7 @@ const termFitW = termFitWidth(posts);
 
     {
       focused === 'show' && post && (
-        <Window id={`show:${post.slug}`} title={windowTitle(`show:${post.slug}`, posts)} active>
+        <Window id={`show:${post.slug}`} title={windowTitle(`show:${post.slug}`, posts)} active role="main">
           <div class="retro-terminal-show-scroll">
             <div class="retro-terminal-show-header retro-only">
               <div class="retro-terminal-show-meta">

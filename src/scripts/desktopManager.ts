@@ -86,6 +86,13 @@ type Win = {
 function winTitleId(id: string): string {
   return `wintitle-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 }
+/** A window is a stop on the Tab key, announced by its title bar. */
+function setDialogRole(el: HTMLElement, id: string) {
+  el.tabIndex = 0;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-roledescription', 'Window');
+  el.setAttribute('aria-labelledby', winTitleId(id));
+}
 function frameTitlebar(id: string, title: string): string {
   const t = escapeHtml(title);
   return `
@@ -900,6 +907,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   function registerServerWindow(el: HTMLElement): Win {
     const id = el.dataset.retroWindowId ?? '';
     const kind = kindOf(id);
+    // Served as the page's main content, for the modes without windows.
+    if (kind === 'show') setDialogRole(el, id);
     const initialGeom = defaultGeom(id);
     // The term window is home: it must never load maximized, or it would
     // cover the About panel on first paint. Post windows still restore the
@@ -930,10 +939,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const el = document.createElement('div');
     el.className = 'retro-terminal-window';
     el.dataset.retroWindowId = id;
-    el.tabIndex = 0;
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-roledescription', 'Window');
-    el.setAttribute('aria-labelledby', winTitleId(id));
+    setDialogRole(el, id);
     el.innerHTML = frameTitlebar(id, title) + FRAME_RESIZE;
     const readerBtn = desktopEl.querySelector('[data-reader-mode]');
     desktopEl.insertBefore(el, readerBtn);

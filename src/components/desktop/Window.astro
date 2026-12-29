@@ -17,9 +17,10 @@ type Props = {
   id: string;
   title: string;
   active?: boolean;
-  /** ARIA role — 'dialog' for transient windows, 'region' for the term
-   * (primary content landmark). */
-  role?: 'dialog' | 'region';
+  /** ARIA role — 'dialog' for transient windows, 'region' for the term, and
+   * 'main' for a post: its content is the page itself in reader mode and
+   * without JavaScript. The manager makes that one a dialog too. */
+  role?: 'dialog' | 'region' | 'main';
   /** Inline style for the frame, e.g. custom properties the pre-hydration
    * CSS reads. */
   style?: string;
@@ -35,6 +36,14 @@ const {
 // Window ids contain ':' (show:slug, legal:variant); sanitise for the title
 // element id so it's a clean IDREF.
 const titleId = `wintitle-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+const windowAttrs =
+  role === 'main'
+    ? {}
+    : {
+        'tabindex': '0' as const,
+        'aria-roledescription': 'Window',
+        'aria-labelledby': titleId,
+      };
 ---
 
 <div
@@ -45,10 +54,8 @@ const titleId = `wintitle-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
   ]}
   data-retro-window-id={id}
   style={style}
-  tabindex="0"
   role={role}
-  aria-roledescription="Window"
-  aria-labelledby={titleId}
+  {...windowAttrs}
 >
   <div
     class:list={[
