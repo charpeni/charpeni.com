@@ -145,6 +145,8 @@ figure.img-zoom {
 
   a {
     display: block;
+    /* Otherwise as wide as the image, so nothing until it has loaded. */
+    width: 100%;
     cursor: zoom-in;
     transition: opacity 0.2s ease;
   }

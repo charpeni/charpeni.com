@@ -14,10 +14,11 @@ type Props = {
   alt?: string;
   width?: number | string;
   height?: number | string;
+  style?: Record<string, string>;
   [key: string]: unknown;
 };
 
-const { src, alt = '', width, height, ...rest } = Astro.props;
+const { src, alt = '', width, height, style, ...rest } = Astro.props;
 const w = Number(width);
 const h = Number(height);
 const sized = Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0;
@@ -34,7 +35,12 @@ const sizes = srcset
   sized ? (
     <span
       class="retro-terminal-image-frame"
-      style={`aspect-ratio:${w} / ${h}; width:min(100%, ${w}px)`}
+      style={{
+        aspectRatio: `${w} / ${h}`,
+        width: `min(100%, ${w}px)`,
+        // On the outer box, or `alignSelf` and margins would have no effect.
+        ...style,
+      }}
     >
       <img
         src={src}
@@ -56,6 +62,7 @@ const sizes = srcset
       alt={alt}
       loading="lazy"
       decoding="async"
+      style={style}
       {...rest}
     />
   )

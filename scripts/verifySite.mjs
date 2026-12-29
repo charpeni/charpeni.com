@@ -1792,6 +1792,59 @@ check(
   [`${contrastIssues.length} issues`, ...contrastIssues.slice(0, 5)].join('\n        '),
 );
 
+// --- Images in posts: the space they get has the shape of the file ---
+// They load when the reader gets near them. In any other shape, the text below
+// jumps at that moment, or the terminal mode squashes the image. The requests
+// stay open, because a failed image shows its alt text instead.
+const imagePage = await context.newPage();
+await imagePage.route(/\/(?:static\/images|_opt)\//, () => {});
+const wrongShapes = [];
+for (const slug of slugs) {
+  const source = readFileSync(
+    new URL(`../posts/${slug}.mdx`, import.meta.url),
+    'utf8',
+  );
+  if (!source.includes('<Image')) continue;
+  await imagePage.goto(`${BASE}/blog/${slug}`, {
+    waitUntil: 'domcontentloaded',
+  });
+  for (const mode of ['terminal', 'reader']) {
+    const boxes = await imagePage.evaluate((isReader) => {
+      document.documentElement.toggleAttribute('data-reader', isReader);
+      return Array.from(
+        document.querySelectorAll('.prose img[src^="/static/"]'),
+        (img) => {
+          // Not getBoundingClientRect(): the window is still scaling up.
+          const { width, height } = getComputedStyle(img);
+          return {
+            src: img.getAttribute('src'),
+            width: Number.parseFloat(width),
+            height: Number.parseFloat(height),
+          };
+        },
+      );
+    }, mode === 'reader');
+    if (boxes.length === 0) wrongShapes.push(`${slug}: no images`);
+    for (const { src, width, height } of boxes) {
+      const file = imageSize(
+        readFileSync(new URL(`../public${src}`, import.meta.url)),
+      );
+      const expected = (width * file.height) / file.width;
+      if (width === 0 || Math.abs(height - expected) >= 1) {
+        wrongShapes.push(
+          `${src} in ${mode} mode: ${Math.round(width)}x${Math.round(height)}, file is ${file.width}x${file.height}`,
+        );
+      }
+    }
+  }
+}
+check(
+  'every image in a post gets a space with the shape of its file',
+  wrongShapes.length === 0,
+  wrongShapes.join('; '),
+);
+await imagePage.close();
+
 // --- Printing: the focused window as a document, not a picture of the desktop ---
 {
   const print = await context.newPage();
