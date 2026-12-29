@@ -1,0 +1,60 @@
+---
+import ReaderLayout from '@/layouts/ReaderLayout.astro';
+import {
+  formatStars,
+  ghPullsUrl,
+  ghSplitRepos,
+  githubProfile,
+} from '@/utils/githubProfile';
+
+const { totals, years, generatedAt } = githubProfile;
+const prs = totals.prs.toLocaleString('en-US');
+const count = (n: number) => `${n} PR${n === 1 ? '' : 's'}`;
+---
+
+<ReaderLayout
+  title="Contributions | Nicolas Charpentier"
+  description={`${prs} pull requests across ${totals.repos} public repositories over ${totals.years} years of open source — a year-by-year timeline of Nicolas Charpentier's open source contributions on GitHub.`}
+>
+  <h1>Contributions</h1>
+  <p>
+    {prs} pull requests across {totals.repos} public repositories over {
+      totals.years
+    } years — every authored PR counts, ranked by repository stars within each year.
+    Refreshed {generatedAt}.
+  </p>
+  {
+    years.map((year) => {
+      const { top, rest } = ghSplitRepos(year);
+      const list = (repos: typeof top) => (
+        <ul class="repos">
+          {repos.map(({ repo, stars, prs }) => (
+            <li>
+              <a href={ghPullsUrl(repo)}>{repo}</a>
+              <small>
+                ★ {formatStars(stars)} · {count(prs)}
+              </small>
+            </li>
+          ))}
+        </ul>
+      );
+      return (
+        <section>
+          <h2>{year.year}</h2>
+          <p>
+            <small>
+              {count(year.prs)} · {year.commits} commits · {year.reviews} reviews
+            </small>
+          </p>
+          {list(top)}
+          {rest.length > 0 && (
+            <details>
+              <summary>+{rest.length} more repositories</summary>
+              {list(rest)}
+            </details>
+          )}
+        </section>
+      );
+    })
+  }
+</ReaderLayout>

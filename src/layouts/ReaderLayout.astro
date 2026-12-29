@@ -1,0 +1,96 @@
+---
+import '@/styles/reader.css';
+import { SITE_URL } from '@/utils/postMeta';
+
+/**
+ * Every page of reader mode, a small website of its own. The worker serves the
+ * pages of src/pages/reader at the address without `/reader`, to visitors who
+ * chose this mode. Crawlers never do, so the head only has what a browser uses.
+ */
+type Props = {
+  title: string;
+  description: string;
+  /** URL of the Markdown representation. */
+  markdownUrl?: string;
+};
+
+const { title, description, markdownUrl } = Astro.props;
+const pathname = Astro.url.pathname.replace(/^\/reader\/?/, '/');
+const isHome = pathname === '/';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(pathname, SITE_URL).href} />
+    {
+      markdownUrl && (
+        <link
+          rel="alternate"
+          type="text/markdown"
+          href={markdownUrl}
+          title="Markdown source"
+        />
+      )
+    }
+    <link
+      rel="alternate"
+      type="application/rss+xml"
+      href="/blog/rss.xml"
+      title="Nicolas Charpentier's Blog"
+    />
+    <link rel="icon" href="/static/favicons/favicon-32x32.png" />
+    <link
+      rel="apple-touch-icon"
+      href="/static/favicons/apple-touch-icon.png"
+    />
+    <slot name="head" />
+    {
+      import.meta.env.PROD && (
+        <script
+          is:inline
+          async
+          crossorigin="anonymous"
+          src="https://insightflare.charpeni.com/script.js?siteId=5db13e79-16ef-4175-9171-47fa27e6cf43"
+        />
+      )
+    }
+  </head>
+  <body>
+    {
+      !isHome && (
+        <header>
+          <a href="/">Nicolas Charpentier</a>
+        </header>
+      )
+    }
+    <main>
+      <slot />
+    </main>
+    <footer class="site links">
+      {
+        !isHome && (
+          <>
+            <a href="/">All posts</a>
+            <a href="/blog/rss.xml">RSS</a>
+          </>
+        )
+      }
+      <a href="/contact">Contact</a>
+      <a href="/disclaimer">Disclaimer</a>
+      <a href="/privacy-policy">Privacy</a>
+      {/* The worker answers with the cookie. With JavaScript, a reload keeps the
+          Back button from going to this same page again. */}
+      <form
+        method="post"
+        onsubmit="document.cookie = 'retro-os=1; path=/; max-age=31536000; samesite=lax'; location.reload(); return false"
+      >
+        <button name="mode" value="terminal">Terminal mode</button>
+      </form>
+    </footer>
+  </body>
+</html>

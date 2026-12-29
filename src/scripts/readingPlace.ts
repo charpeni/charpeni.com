@@ -11,7 +11,7 @@ type Place = { block: number; progress: number };
 /** The parts of a post, which are the same in both modes. */
 function blocksOf(root: ParentNode): NodeListOf<HTMLElement> {
   return root.querySelectorAll(
-    '.retro-terminal-prose > *, .retro-terminal-comments',
+    '.prose > *, .retro-terminal-comments, .comments',
   );
 }
 
@@ -61,23 +61,12 @@ export function restorePlace() {
   const goToPlace = () => {
     if (hasMovedOn) return;
     const rect = el.getBoundingClientRect();
-    window.scrollBy({
-      top: rect.top + rect.height * place.progress,
-      // The page scrolls smoothly by default.
-      behavior: 'instant',
-    });
+    window.scrollBy(0, rect.top + rect.height * place.progress);
     // The Tab key continues from here. Otherwise it goes to the first button of
     // the page, and scrolls back up to it.
     el.focus({ preventScroll: true });
   };
   goToPlace();
-  // The text still moves, because reader mode's own font arrives later. The
-  // browser would correct for that too, but Safari goes too far, so that is off
-  // until the page has loaded.
-  const { style } = document.documentElement;
-  style.overflowAnchor = 'none';
-  void document.fonts.ready.then(goToPlace);
-
   // Right after the load event, Chrome and Safari scroll to where the previous
   // page was, the top, and Safari also goes to a heading in the address. The
   // setting stops the first, and going to the place again undoes the second. It
@@ -88,7 +77,6 @@ export function restorePlace() {
     setTimeout(() => {
       history.scrollRestoration = 'auto';
       goToPlace();
-      style.overflowAnchor = '';
     });
   });
 }

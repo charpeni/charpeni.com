@@ -1398,6 +1398,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
 
     if (target.closest('[data-reader-mode]')) {
+      event.preventDefault();
       // The page that comes next is the one in the address.
       const win = state.windows.find((w) => w.url === location.pathname);
       const scroller = win && scrollerOf(win);

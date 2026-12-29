@@ -327,12 +327,14 @@ export default defineConfig({
     mdx(),
     // Page partials (/blog/[slug]/content, /partials/*) are window-content
     // channels for the terminal, not documents — keep them out of the
-    // sitemap (robots.txt disallows them too). The legal pages are noindex
-    // at the page level, so they're omitted here to keep both signals
-    // consistent (next-sitemap.config.js parity).
+    // sitemap (robots.txt disallows them too). The same for the files of reader
+    // mode, which the worker serves at the address of the page. The legal pages
+    // are noindex at the page level, so they're omitted here to keep both
+    // signals consistent (next-sitemap.config.js parity).
     sitemap({
       filter: (page) =>
         !page.includes('/partials/') &&
+        !/\/reader(?:\/|$)/.test(page) &&
         !/\/blog\/[^/]+\/content/.test(page) &&
         !page.includes('/disclaimer') &&
         !page.includes('/privacy-policy'),

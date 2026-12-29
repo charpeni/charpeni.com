@@ -45,6 +45,25 @@ export function sortByPublishedAt(posts: Post[]) {
   );
 }
 
+/** "Dec 16", or "Dec 16, 2026" with the year. */
+export function formatDay(iso: string, year?: 'numeric') {
+  return new Date(iso).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year,
+    timeZone: 'UTC',
+  });
+}
+
+/** The parts of the series of a post in reading order. None if it is alone. */
+export function getSeriesParts(post: Post, posts: Post[]): Post[] {
+  const { series } = post.data;
+  const parts = series
+    ? sortByPublishedAt(posts.filter((p) => p.data.series === series))
+    : [];
+  return parts.length > 1 ? parts.toReversed() : [];
+}
+
 /**
  * Social-preview image resolution: explicit `ogImage` → custom banner
  * (`image`) → generated per-post OG card

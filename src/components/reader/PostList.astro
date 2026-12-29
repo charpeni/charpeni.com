@@ -1,0 +1,37 @@
+---
+import { formatDay } from '@/utils/postMeta';
+
+import type { Post } from '@/utils/postMeta';
+
+/** Posts by year, the newest first. */
+type Props = { posts: Post[] };
+const { posts } = Astro.props;
+
+const byYear = Map.groupBy(posts, (post) => post.data.publishedAt.slice(0, 4));
+
+/** Parts of a series that came out on the same day go in reading order. */
+function inReadingOrder(group: Post[]): Post[] {
+  const sameDay = Map.groupBy(group, ({ id, data }) =>
+    data.series ? data.publishedAt.slice(0, 10) + data.series : id,
+  );
+  return [...sameDay.values()].flatMap((parts) => parts.toReversed());
+}
+---
+
+{
+  [...byYear].map(([year, group]) => (
+    <section>
+      <h2>{year}</h2>
+      <ul class="posts">
+        {inReadingOrder(group).map((post) => (
+          <li>
+            <a href={`/blog/${post.id}`}>{post.data.title}</a>
+            <time datetime={post.data.publishedAt}>
+              {formatDay(post.data.publishedAt)}
+            </time>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ))
+}
