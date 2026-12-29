@@ -14,9 +14,7 @@
  *   .twoslash-copy-source fast path, .twoslash-meta-line stripping).
  * - External MDX links open in a new tab (old CustomLink behavior).
  * - Giscus comments (framework-agnostic embed; config from the old
- *   components/Comments.tsx; theme follows terminal/reader + dark class).
- * - Sandpack: mounts SandpackReact into [data-sandpack] containers via a
- *   dynamically-imported React root.
+ *   components/Comments.tsx).
  */
 ---
 
@@ -75,34 +73,14 @@
   });
 
   // --- Giscus ---
-  function giscusTheme(): string {
-    const el = document.documentElement;
-    return el.dataset.reader === 'true' && el.classList.contains('dark')
-      ? 'dark'
-      : 'light';
-  }
-
   function injectGiscus(root: ParentNode) {
     for (const host of root.querySelectorAll<HTMLElement>(
       '.giscus-host:not([data-giscus-init])',
     )) {
       host.dataset.giscusInit = '1';
-      mountGiscus(host, giscusTheme());
+      mountGiscus(host, 'light');
     }
   }
-
-  // Re-theme the giscus iframe when the reader dark toggle flips.
-  new MutationObserver(() => {
-    document
-      .querySelector<HTMLIFrameElement>('iframe.giscus-frame')
-      ?.contentWindow?.postMessage(
-        { giscus: { setConfig: { theme: giscusTheme() } } },
-        'https://giscus.app',
-      );
-  }).observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['class'],
-  });
 
   function enhanceAll(root: ParentNode) {
     enhanceFormatterInstall(root);

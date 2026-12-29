@@ -50,7 +50,7 @@ export default function SandpackReact(props: SandpackEditorProps) {
 
   const placeholder = (
     <div
-      className="bg-gray-100 dark:bg-gray-800 rounded-lg p-8 text-center"
+      className="bg-gray-100 rounded-lg p-8 text-center"
       style={{ minHeight: height }}
     >
       Loading code editor...

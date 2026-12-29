@@ -191,38 +191,38 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
     */}
     <noscript>
       <style is:inline>
-        html:not([data-reader]),
-        html:not([data-reader]) body {
+        html,
+        body {
           overflow: auto !important;
           height: auto !important;
         }
-        html:not([data-reader]) .retro-terminal-shell {
+        .retro-terminal-shell {
           position: static !important;
           height: auto !important;
           overflow: visible !important;
           user-select: auto !important;
         }
-        html:not([data-reader]) .retro-terminal-desktop {
+        .retro-terminal-desktop {
           position: static !important;
           height: auto !important;
           padding: 1rem 0 !important;
         }
         @media screen {
           /* Room for the buttons in the top corners. */
-          html:not([data-reader]) .retro-terminal-desktop {
+          .retro-terminal-desktop {
             padding-top: 3.5rem !important;
           }
         }
-        html:not([data-reader]) .retro-terminal-profile-links {
+        .retro-terminal-profile-links {
           white-space: normal !important;
         }
-        html:not([data-reader]) .retro-terminal-crt,
-        html:not([data-reader]) .retro-terminal-launcher,
-        html:not([data-reader]) .retro-terminal-profile-icon {
+        .retro-terminal-crt,
+        .retro-terminal-launcher,
+        .retro-terminal-profile-icon {
           display: none !important;
         }
-        html:not([data-reader]) .retro-terminal-window,
-        html:not([data-reader]) .retro-terminal-window--ssr {
+        .retro-terminal-window,
+        .retro-terminal-window--ssr {
           position: static !important;
           transform: none !important;
           width: auto !important;
@@ -236,9 +236,9 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
         /* The window body is `flex: 1` so the manager can size it; with a
            content-height window that resolves to 0 and collapses. Let it size
            to its content instead. */
-        html:not([data-reader]) .retro-terminal-content,
-        html:not([data-reader]) .retro-terminal-show-scroll,
-        html:not([data-reader]) .retro-terminal-legal-window {
+        .retro-terminal-content,
+        .retro-terminal-show-scroll,
+        .retro-terminal-legal-window {
           flex: 0 0 auto !important;
           height: auto !important;
           min-height: 0 !important;
@@ -246,8 +246,8 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
         }
         /* The profile card and the footer are absolutely placed onto the
            desktop, where they would cover the windows; flow them. */
-        html:not([data-reader]) .retro-terminal-profile,
-        html:not([data-reader]) .retro-terminal-footer {
+        .retro-terminal-profile,
+        .retro-terminal-footer {
           position: static !important;
           transform: none !important;
           max-width: none !important;
@@ -256,14 +256,14 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
            start at opacity:0 / scaled and are meant to settle as the manager
            mounts. Without JS there is no mount, so kill them and force the
            resting visible state — otherwise whole windows stay invisible. */
-        html:not([data-reader]) .retro-terminal-shell * {
+        .retro-terminal-shell * {
           animation: none !important;
         }
-        html:not([data-reader]) .retro-terminal-window,
-        html:not([data-reader]) .retro-terminal-profile,
-        html:not([data-reader]) .retro-terminal-content,
-        html:not([data-reader]) .retro-terminal-log,
-        html:not([data-reader]) .retro-terminal-row {
+        .retro-terminal-window,
+        .retro-terminal-profile,
+        .retro-terminal-content,
+        .retro-terminal-log,
+        .retro-terminal-row {
           opacity: 1 !important;
         }
         /* On a post page the article is the primary content; in DOM order it
@@ -271,28 +271,25 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
            to the top for no-JS readers. Scoped to pages that actually have a
            `show:` window via :has() (posts only); unsupported browsers simply
            keep DOM order, which is still fully readable. */
-        html:not([data-reader])
-          .retro-terminal-desktop:has([data-retro-window-id^='show:']) {
+        .retro-terminal-desktop:has([data-retro-window-id^='show:']) {
           display: flex !important;
           flex-direction: column !important;
         }
         /* article first, git-log archive second, profile/rest after. The show
            window and the git-log's [data-window-host] are both direct flex
            children of the desktop, so order them directly. */
-        html:not([data-reader])
-          .retro-terminal-desktop:has([data-retro-window-id^='show:'])
+        .retro-terminal-desktop:has([data-retro-window-id^='show:'])
           [data-retro-window-id^='show:'] {
           order: -2 !important;
         }
-        html:not([data-reader])
-          .retro-terminal-desktop:has([data-retro-window-id^='show:'])
+        .retro-terminal-desktop:has([data-retro-window-id^='show:'])
           [data-window-host] {
           order: -1 !important;
         }
       </style>
     </noscript>
   </head>
-  <body class="bg-white dark:bg-black">
+  <body>
     <slot />
     <Enhancer />
   </body>

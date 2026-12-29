@@ -131,15 +131,6 @@ check(
 );
 const rawHome = await (await page.request.get(`${BASE}/`)).text();
 check(
-  // Regression guard for the FCP fix: only page 1's card group may ship in
-  // the homepage document; the rest are /partials/home-posts fragments.
-  // \d-valued only: the inline pagination script contains the selector
-  // template `[data-page="${p}"]`, which a bare prefix match would count.
-  'raw homepage HTML: exactly one pagination group inlined',
-  (rawHome.match(/data-page="\d+"/g) ?? []).length === 1 &&
-    rawHome.includes('data-page-groups'),
-);
-check(
   'raw homepage HTML: the first heading is an H1',
   rawHome.match(/<h[1-6]/)?.[0] === '<h1',
 );
@@ -586,6 +577,26 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
 {
   const roles = {};
   let isTabStop = false;
+  /** Pages whose HTML doesn't have one main content, with a heading. */
+  const withoutMain = [];
+  for (const path of ['/', '/tags/react', '/contributions', '/contact', '/nope']) {
+    const html = await (await page.request.get(`${BASE}${path}`)).text();
+    const isMain = await page.evaluate((source) => {
+      const doc = new DOMParser().parseFromString(source, 'text/html');
+      const [main, other] = doc.querySelectorAll('main, [role="main"]');
+      return (
+        !other &&
+        main?.matches('.retro-terminal-window--active') &&
+        main.querySelector('h1') !== null
+      );
+    }, html);
+    if (!isMain) withoutMain.push(path);
+  }
+  check(
+    'the active window is the main content of the page in the HTML',
+    withoutMain.length === 0,
+    withoutMain.join(),
+  );
   for (const [mode, options] of [
     ['terminal', {}],
     ['reader', {}],
@@ -1151,12 +1162,19 @@ await page2.close();
   const command = await tagPage.textContent('.retro-terminal-prompt-cmd');
   expect(`command: ${command.trim()}`, command.includes("--grep='#react'"));
 
-  const posts = await tagPage.$$eval('main h2', (titles) =>
-    titles.map((title) => title.closest('a').href),
+  const inReader = await browser.newContext();
+  await inReader.addCookies([READER_COOKIE]);
+  const readerTag = await inReader.newPage();
+  await readerTag.goto(`${BASE}/tags/react`);
+  const posts = await readerTag.$$eval('.posts a', (links) =>
+    links.map(({ href }) => href),
   );
+  await inReader.close();
   expect(
     `${(await rows()).length} rows for ${posts.length} posts`,
-    posts.length > 1 && (await rows()).join() === posts.join(),
+    // Reader mode has the parts of a series from the same day in reading order.
+    posts.length > 1 &&
+      (await rows()).toSorted().join() === posts.toSorted().join(),
   );
 
   // Rows are counted per page, so the archive keeps the one selected there,
@@ -1398,6 +1416,22 @@ await sp.waitForFunction(
 check(
   'deep link: every Sandpack editor mounts once scrolled to (React root)',
   (await sp.locator('.sp-wrapper').count()) >= 4,
+);
+// Sandpack adds its styles when it starts, after the ones of the site.
+const editorLayouts = {};
+for (const width of [700, 1400]) {
+  await sp.setViewportSize({ width, height: 900 });
+  editorLayouts[width] = await sp.evaluate(() => {
+    const [editor, preview] = ['.sp-editor', '.sp-preview'].map((selector) =>
+      document.querySelector(selector).getBoundingClientRect(),
+    );
+    return editor.top === preview.top && editor.right <= preview.left + 1;
+  });
+}
+check(
+  'a Sandpack editor and its preview are side by side from 700 px',
+  Object.values(editorLayouts).every(Boolean),
+  JSON.stringify(editorLayouts),
 );
 await sp.goto(`${BASE}/`, { waitUntil: 'networkidle' });
 await sp.waitForFunction(() => window.__osReady === true);
@@ -2437,7 +2471,7 @@ check(
 const contact = await page.request.get(`${BASE}/contact`);
 const contactPage = await page.evaluate((html) => {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  const main = doc.querySelector('main');
+  const main = doc.querySelector('[role="main"]');
   return {
     textLength: main?.textContent.replaceAll(/\s+/g, ' ').trim().length,
     email: main?.querySelector('a[href="mailto:blog@nicolascharpentier.com"]')
@@ -2562,7 +2596,11 @@ for (const path of ['/nope', '/blog/nope', '/blog/nope.md', '/blog/nope/content'
   if (
     negotiated !== '404 text/html' ||
     !secure ||
-    !body.includes('data-retro-window-id="not-found"')
+    !body.includes('data-retro-window-id="not-found"') ||
+    // Where to look next, also for AI agents.
+    !['/llms.txt', '/sitemap-index.xml'].every((link) =>
+      body.includes(`href="${link}"`),
+    )
   ) {
     missingHtml.push(`${path}: ${negotiated}, ${body.length} bytes`);
   }

@@ -7,21 +7,12 @@
  * <style> in another component never matches this element); the
  * window-manager island applies exact px geometry (utils/retro.ts) on
  * hydration and removes the class.
- *
- * The frame chrome (titlebar/resize) is `retro-only`; the content slot is
- * NOT — in reader mode retro.css un-applies and slot content flows as the
- * plain document.
  */
 
 type Props = {
   id: string;
   title: string;
   active?: boolean;
-  /** ARIA role — 'dialog' for transient windows, 'region' for the term, and
-   * 'main' for a post: its content is the page itself in reader mode and
-   * without JavaScript. The manager makes that one a dialog too, when it
-   * takes over the window. */
-  role?: 'dialog' | 'region' | 'main';
   /** Inline style for the frame, e.g. custom properties the pre-hydration
    * CSS reads. */
   style?: string;
@@ -31,20 +22,21 @@ const {
   id,
   title,
   active = false,
-  role = 'dialog',
   style,
 } = Astro.props;
 // Window ids contain ':' (show:slug, legal:variant); sanitise for the title
 // element id so it's a clean IDREF.
 const titleId = `wintitle-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
-const windowAttrs =
-  role === 'main'
-    ? {}
-    : {
-        'tabindex': '0' as const,
-        'aria-roledescription': 'Window',
-        'aria-labelledby': titleId,
-      };
+// Without JavaScript, the active window is the page itself. The manager gives it
+// the role of a window when it takes over.
+const windowAttrs = active
+  ? { role: 'main' as const }
+  : {
+      'role': 'region' as const,
+      'tabindex': '0' as const,
+      'aria-roledescription': 'Window',
+      'aria-labelledby': titleId,
+    };
 ---
 
 <div
@@ -55,13 +47,11 @@ const windowAttrs =
   ]}
   data-retro-window-id={id}
   style={style}
-  role={role}
   {...windowAttrs}
 >
   <div
     class:list={[
       'retro-terminal-titlebar',
-      'retro-only',
       active && 'retro-terminal-titlebar--active',
     ]}
   >
@@ -77,5 +67,5 @@ const windowAttrs =
   </div>
   <slot />
   <slot name="status" />
-  <div class="retro-terminal-resize retro-only" aria-hidden="true">◢</div>
+  <div class="retro-terminal-resize" aria-hidden="true">◢</div>
 </div>
