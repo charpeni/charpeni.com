@@ -631,6 +631,80 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
   );
 }
 
+// --- Without JavaScript, the parts of the desktop don't cover any text ---
+{
+  const covered = [];
+  for (const width of [360, 700, 901, 1280]) {
+    const plainContext = await browser.newContext({
+      viewport: { width, height: 900 },
+      javaScriptEnabled: false,
+    });
+    const plain = await plainContext.newPage();
+    for (const [path, scroll] of [
+      ['/', 0],
+      ['/blog/graphql-enums-are-unsafe', 0],
+      ['/blog/graphql-enums-are-unsafe', 1500],
+      ['/contact', 0],
+    ]) {
+      await plain.goto(`${BASE}${path}`);
+      await plain.mouse.move(width / 2, 450);
+      await plain.mouse.wheel(0, scroll);
+      await plain.waitForTimeout(200);
+      const covers = await plain.evaluate(() => {
+        const parts = [
+          ...document.querySelectorAll(
+            '.retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-profile-icon, .retro-terminal-footer, .retro-terminal-exit',
+          ),
+        ].filter((part) => part.checkVisibility());
+        const texts = document.createTreeWalker(
+          document.querySelector('.retro-terminal-shell'),
+          NodeFilter.SHOW_TEXT,
+        );
+        const found = new Set();
+        let visible = 0;
+        while (texts.nextNode()) {
+          const { data, parentElement } = texts.currentNode;
+          if (!data.trim() || !parentElement.checkVisibility()) continue;
+          const range = document.createRange();
+          range.selectNode(texts.currentNode);
+          const text = range.getBoundingClientRect();
+          if (parentElement.closest('.retro-terminal-window--active')) {
+            visible += data.trim().length;
+          }
+          for (const part of parts) {
+            const box = part.getBoundingClientRect();
+            if (part.contains(texts.currentNode) && text.right > innerWidth) {
+              found.add(`${part.className} past the edge`);
+            }
+            const overlaps =
+              text.left < box.right &&
+              text.right > box.left &&
+              text.top < box.bottom &&
+              text.bottom > box.top;
+            // Not its own text, nor the text around it.
+            if (
+              overlaps &&
+              !part.contains(texts.currentNode) &&
+              !parentElement.contains(part)
+            ) {
+              found.add(part.className);
+            }
+          }
+        }
+        if (visible < 200) found.add('the active window has no text');
+        return [...found];
+      });
+      if (covers.length > 0) covered.push(`${path} at ${width}px, scrolled ${scroll}px: ${covers}`);
+    }
+    await plainContext.close();
+  }
+  check(
+    'without JavaScript, nothing on the desktop covers text',
+    covered.length === 0,
+    covered.join('; '),
+  );
+}
+
 // --- Maximized is a choice: an empty desktop must not turn it on ---
 {
   const tab = await context.newPage();
