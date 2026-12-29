@@ -236,6 +236,21 @@ export const rehypePlugins = [
         dark: 'dark-plus',
       },
       defaultColor: 'dark',
+      // Load common grammars up front and resolve new fence languages on demand.
+      langs: [
+        'typescript',
+        'javascript',
+        'tsx',
+        'jsx',
+        'json',
+        'bash',
+        'graphql',
+        'ini',
+        'toml',
+        'diff',
+        'yaml',
+      ],
+      lazy: true,
       transformers: [
         ...transformerTwoslashCopySource(),
         normalizeInlineTwoslashQueries(),

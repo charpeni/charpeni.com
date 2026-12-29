@@ -25,16 +25,26 @@ export const SITE_URL = 'https://charpeni.com';
 
 export type Post = CollectionEntry<'posts'>;
 
+// Each tag page and post page asks for the stats of every post.
+const statsByBody = new Map<
+  string,
+  { wordCount: number; readingTime: ReturnType<typeof readingTime> }
+>();
+
 /**
  * Computed post metadata — the fields the old utils/mdx.ts injected into
  * frontmatter at build time, now derived on demand. Uses the same
  * `reading-time` package so displayed "X min read" strings stay identical.
  */
 export function getReadingStats(body: string) {
-  return {
+  const hit = statsByBody.get(body);
+  if (hit) return hit;
+  const stats = {
     wordCount: body.split(/\s+/g).length,
     readingTime: readingTime(body),
   };
+  if (import.meta.env.PROD) statsByBody.set(body, stats);
+  return stats;
 }
 
 export function sortByPublishedAt(posts: Post[]) {

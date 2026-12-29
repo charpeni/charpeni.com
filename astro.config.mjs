@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +66,7 @@ const lastmodByPath = buildLastmodMap();
  * - WebP variants at responsive widths, written to public/_opt (gitignored)
  *   so published /static/images URLs (og:image, RSS, old links) never move —
  *   pages add them as <img srcset>, replacing what next/image used to do.
- * Cached by file size+mtime; sharp only runs for new/changed images.
+ * Cache by bytes and banner role so a fresh checkout can reuse CI variants.
  */
 async function buildImageMeta() {
   const sharp = (await import('sharp')).default;
@@ -114,12 +115,45 @@ async function buildImageMeta() {
     // First run or corrupt cache — rebuild everything.
   }
 
-  const meta = {};
-  for (const image of referenced) {
+  // Check needs the full JSON shape, but does not consume encoded WebPs.
+  const metadataOnly = process.argv[2] === 'check';
+  // Two extensions with the same stem can target the same WebP. Preserve
+  // the original processing order if such a pair is ever introduced.
+  const inputs = [...referenced];
+  const stems = new Set(inputs.map((image) => image.replace(/\.[^.]+$/, '')));
+  const concurrency = stems.size === inputs.length ? 4 : 1;
+  const results = [];
+  const pending = inputs.entries();
+  // Keep the number of live image buffers and concurrent libvips calls bounded.
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      for (const [index, image] of pending) {
+        const entry = await processImage(image);
+        if (entry) results[index] = [image, entry];
+      }
+    }),
+  );
+  const meta = Object.fromEntries(results.filter(Boolean));
+
+  // A restored cache may include variants from a post that no longer uses them.
+  if (process.env.CI && !metadataOnly) {
+    const keep = new Set(
+      Object.values(meta).flatMap((entry) => entry.variants.map((v) => v.path)),
+    );
+    for (const file of fs.globSync('_opt/**/*.webp', { cwd: publicDir })) {
+      if (!keep.has('/' + file.split(path.sep).join('/')))
+        fs.unlinkSync(path.join(publicDir, file));
+    }
+  }
+
+  async function processImage(image) {
     const filePath = path.join(publicDir, image);
-    if (!fs.existsSync(filePath)) continue;
-    const stat = fs.statSync(filePath);
-    const stamp = `${stat.size}:${Math.round(stat.mtimeMs)}`;
+    if (!fs.existsSync(filePath)) return;
+    const buffer = fs.readFileSync(filePath);
+    const stamp = createHash('sha256')
+      .update(banners.has(image) ? 'banner:' : 'body:')
+      .update(buffer)
+      .digest('hex');
     const ext = image.slice(image.lastIndexOf('.')).toLowerCase();
     const cached = previous[image];
     // Reuse only when the source is unchanged AND the entry actually has
@@ -136,16 +170,16 @@ async function buildImageMeta() {
             fs.existsSync(path.join(publicDir, ...v.path.split('/'))),
           )));
     if (cached?.stamp === stamp && cachedComplete) {
-      meta[image] = cached;
-      continue;
+      return cached;
     }
 
-    const buffer = fs.readFileSync(filePath);
     const { width, height } = await sharp(buffer).metadata();
     const animated = await isAnimatedImage(buffer);
     const entry = {
-      stamp,
-      size: stat.size,
+      // A check may have computed new dimensions while older variants still
+      // exist. Only a full encode is allowed to mark those bytes current.
+      stamp: metadataOnly ? 'metadata-only' : stamp,
+      size: buffer.length,
       mimeType: MIME[ext] ?? 'image/png',
       width,
       height,
@@ -162,12 +196,14 @@ async function buildImageMeta() {
         // paths triggers workerd's URL normalization (307 to the
         // percent-encoded form) on every request.
         const variantPath = `/_opt${image.replace(/\.[^.]+$/, '')}.${w}.webp`;
-        const outPath = path.join(publicDir, ...variantPath.split('/'));
-        fs.mkdirSync(path.dirname(outPath), { recursive: true });
-        await sharp(buffer)
-          .resize({ width: w })
-          .webp({ quality: 80 })
-          .toFile(outPath);
+        if (!metadataOnly) {
+          const outPath = path.join(publicDir, ...variantPath.split('/'));
+          fs.mkdirSync(path.dirname(outPath), { recursive: true });
+          await sharp(buffer)
+            .resize({ width: w })
+            .webp({ quality: 80 })
+            .toFile(outPath);
+        }
         entry.variants.push({ w, path: variantPath });
       }
     }
@@ -175,7 +211,7 @@ async function buildImageMeta() {
       const { base64 } = await getPlaiceholder(buffer, { size: 20 });
       entry.blurDataURL = base64;
     }
-    meta[image] = entry;
+    return entry;
   }
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, `${JSON.stringify(meta, null, 2)}\n`);
