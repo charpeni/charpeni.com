@@ -2083,8 +2083,8 @@ check(
 );
 await introContext.close();
 
-// It holds back the list of posts, so it has to be short, and it has no place
-// behind another window.
+// It holds back the list of posts, so it has to be short. Behind another window
+// nobody sees it, so there it waits for the first visit to the archive.
 {
   const played = {};
   for (const path of ['/', '/blog/graphql-enums-are-unsafe', '/contact']) {
@@ -2102,7 +2102,11 @@ await introContext.close();
     });
     await fresh.goto(`${BASE}${path}`);
     await fresh.waitForFunction(() => window.__osReady === true);
-    played[path] = await fresh.evaluate(() => window.__introStart !== undefined);
+    played[path] = await fresh.evaluate(
+      () =>
+        window.__introStart !== undefined ||
+        localStorage.getItem('retro-terminal-agent-intro-seen:v1') !== null,
+    );
     if (path === '/') {
       await fresh.waitForFunction(() => window.__introEnd);
       played[path] = await fresh.evaluate(() =>
