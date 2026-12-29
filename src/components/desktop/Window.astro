@@ -19,7 +19,8 @@ type Props = {
   active?: boolean;
   /** ARIA role — 'dialog' for transient windows, 'region' for the term, and
    * 'main' for a post: its content is the page itself in reader mode and
-   * without JavaScript. The manager makes that one a dialog too. */
+   * without JavaScript. The manager makes that one a dialog too, when it
+   * takes over the window. */
   role?: 'dialog' | 'region' | 'main';
   /** Inline style for the frame, e.g. custom properties the pre-hydration
    * CSS reads. */

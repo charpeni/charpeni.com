@@ -554,6 +554,7 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
 // --- A post is a window in the terminal, and the page itself elsewhere ---
 {
   const roles = {};
+  let isTabStop = false;
   for (const [mode, options] of [
     ['terminal', {}],
     ['reader', {}],
@@ -569,6 +570,12 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
     await rolePage.goto(`${BASE}/blog/graphql-enums-are-unsafe`);
     if (mode === 'terminal') {
       await rolePage.waitForFunction(() => window.__osReady === true);
+      // The Close button is the first stop inside the window.
+      await rolePage.focus('[role="dialog"] .retro-terminal-close');
+      await rolePage.keyboard.press('Shift+Tab');
+      isTabStop = await rolePage.evaluate(
+        () => document.activeElement.role === 'dialog',
+      );
     }
     const devtools = await roleContext.newCDPSession(rolePage);
     const { nodes } = await devtools.send('Accessibility.getFullAXTree');
@@ -579,7 +586,7 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
       )
       .map(({ role, properties }) =>
         properties?.some(({ name, value }) => name === 'focusable' && value.value)
-          ? `${role.value}, a Tab stop`
+          ? `${role.value}, focusable`
           : role.value,
       )
       .join(' + ');
@@ -587,10 +594,11 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
   }
   check(
     'a post is a dialog in the terminal, and the main content without windows',
-    roles.terminal === 'dialog, a Tab stop' &&
+    roles.terminal === 'dialog, focusable' &&
+      isTabStop &&
       roles.reader === 'main' &&
       roles['no JavaScript'] === 'main',
-    JSON.stringify(roles),
+    JSON.stringify({ ...roles, isTabStop }),
   );
 }
 
