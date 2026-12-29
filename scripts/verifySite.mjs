@@ -604,6 +604,64 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
   );
 }
 
+// --- Without JavaScript, the parts of the desktop don't cover any text ---
+{
+  const covered = [];
+  for (const width of [360, 700, 1280]) {
+    const plainContext = await browser.newContext({
+      viewport: { width, height: 900 },
+      javaScriptEnabled: false,
+    });
+    const plain = await plainContext.newPage();
+    for (const path of ['/', '/blog/graphql-enums-are-unsafe', '/contact']) {
+      await plain.goto(`${BASE}${path}`);
+      const covers = await plain.evaluate(() => {
+        const parts = [
+          ...document.querySelectorAll(
+            '.retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-profile-icon, .retro-terminal-footer, .retro-terminal-exit',
+          ),
+        ].filter((part) => part.checkVisibility());
+        const texts = document.createTreeWalker(
+          document.querySelector('.retro-terminal-shell'),
+          NodeFilter.SHOW_TEXT,
+        );
+        const found = new Set();
+        while (texts.nextNode()) {
+          const { data, parentElement } = texts.currentNode;
+          if (!data.trim() || !parentElement.checkVisibility()) continue;
+          const range = document.createRange();
+          range.selectNode(texts.currentNode);
+          const text = range.getBoundingClientRect();
+          for (const part of parts) {
+            const box = part.getBoundingClientRect();
+            const overlaps =
+              text.left < box.right &&
+              text.right > box.left &&
+              text.top < box.bottom &&
+              text.bottom > box.top;
+            // Not its own text, nor the text around it.
+            if (
+              overlaps &&
+              !part.contains(texts.currentNode) &&
+              !parentElement.contains(part)
+            ) {
+              found.add(part.className);
+            }
+          }
+        }
+        return [...found];
+      });
+      if (covers.length > 0) covered.push(`${path} at ${width}px: ${covers}`);
+    }
+    await plainContext.close();
+  }
+  check(
+    'without JavaScript, nothing on the desktop covers text',
+    covered.length === 0,
+    covered.join('; '),
+  );
+}
+
 // --- Maximized is a choice: an empty desktop must not turn it on ---
 {
   const tab = await context.newPage();

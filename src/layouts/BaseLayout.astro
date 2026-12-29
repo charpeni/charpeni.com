@@ -276,10 +276,12 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
         html:not([data-reader]) .retro-terminal-desktop {
           position: static !important;
           height: auto !important;
-          padding: 1rem 0 !important;
+          /* Room for the buttons in the top corners. */
+          padding: 3.5rem 0 1rem !important;
         }
         html:not([data-reader]) .retro-terminal-crt,
-        html:not([data-reader]) .retro-terminal-launcher {
+        html:not([data-reader]) .retro-terminal-launcher,
+        html:not([data-reader]) .retro-terminal-profile-icon {
           display: none !important;
         }
         html:not([data-reader]) .retro-terminal-window,
@@ -305,8 +307,10 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
           min-height: 0 !important;
           overflow: visible !important;
         }
-        /* The profile card is absolutely placed onto the desktop; flow it. */
-        html:not([data-reader]) .retro-terminal-profile {
+        /* The profile card and the footer are absolutely placed onto the
+           desktop, where they would cover the windows; flow them. */
+        html:not([data-reader]) .retro-terminal-profile,
+        html:not([data-reader]) .retro-terminal-footer {
           position: static !important;
           transform: none !important;
           max-width: none !important;
