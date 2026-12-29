@@ -38,6 +38,7 @@ import {
   WINDOW_EDGE_MARGIN,
   windowTitle,
 } from '@/utils/retro';
+import { savePlace } from '@/scripts/readingPlace';
 import { idFromHash, parsePostLink } from '@/utils/postLinks';
 
 import type {
@@ -85,6 +86,13 @@ type Win = {
 // resize] child order exactly, so no wrapper element is needed. ---
 function winTitleId(id: string): string {
   return `wintitle-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+}
+/** A window is a stop on the Tab key, announced by its title bar. */
+function setDialogRole(el: HTMLElement, id: string) {
+  el.tabIndex = 0;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-roledescription', 'Window');
+  el.setAttribute('aria-labelledby', winTitleId(id));
 }
 function frameTitlebar(id: string, title: string): string {
   const t = escapeHtml(title);
@@ -263,6 +271,16 @@ function copyMarkdown(
     });
 }
 
+function readStoredState(): StoredDesktopState {
+  try {
+    return JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ?? '{}',
+    ) as StoredDesktopState;
+  } catch {
+    return {};
+  }
+}
+
 function readPostsIndex(): TermPost[] {
   const el = document.querySelector('[data-posts-index]');
   if (!el?.textContent) return [];
@@ -302,15 +320,7 @@ function setBody(el: HTMLElement, ...nodes: Array<Node | string>) {
 }
 
 function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
-  const storedState = (() => {
-    try {
-      return JSON.parse(
-        localStorage.getItem(STORAGE_KEY) ?? '{}',
-      ) as StoredDesktopState;
-    } catch {
-      return {};
-    }
-  })();
+  const storedState = readStoredState();
   const state = {
     windows: [] as Win[],
     focusedId: null as string | null,
@@ -351,6 +361,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   const rowEls = [
     ...desktopEl.querySelectorAll<HTMLElement>('[data-log-index]'),
   ];
+  /** The posts in the archive window, row by row. */
+  const logPosts = rowEls.flatMap(
+    (row) => posts.find((p) => p.slug === row.dataset.logSlug) ?? [],
+  );
+  /** A tag page lists only its own posts. The stored cursor is a row of the
+   * whole archive, so a tag page neither uses nor changes it. */
+  const isTagPage = desktopEl.querySelector('[data-log-tag]') !== null;
 
   const winById = (id: string) => state.windows.find((w) => w.id === id);
   const nextZ = () => ++zCounter;
@@ -359,7 +376,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ cursor: state.cursor, maximized: state.maximized }),
+        JSON.stringify({
+          // Read again, because another tab can have changed it.
+          cursor: isTagPage ? readStoredState().cursor : state.cursor,
+          maximized: state.maximized,
+        }),
       );
     } catch {
       /* private mode */
@@ -900,6 +921,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   function registerServerWindow(el: HTMLElement): Win {
     const id = el.dataset.retroWindowId ?? '';
     const kind = kindOf(id);
+    // Served as the page's main content, for the modes without windows.
+    if (kind === 'show') setDialogRole(el, id);
     const initialGeom = defaultGeom(id);
     // The term window is home: it must never load maximized, or it would
     // cover the About panel on first paint. Post windows still restore the
@@ -930,10 +953,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const el = document.createElement('div');
     el.className = 'retro-terminal-window';
     el.dataset.retroWindowId = id;
-    el.tabIndex = 0;
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-roledescription', 'Window');
-    el.setAttribute('aria-labelledby', winTitleId(id));
+    setDialogRole(el, id);
     el.innerHTML = frameTitlebar(id, title) + FRAME_RESIZE;
     const readerBtn = desktopEl.querySelector('[data-reader-mode]');
     desktopEl.insertBefore(el, readerBtn);
@@ -1173,7 +1193,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     next: number,
     options?: { scroll?: boolean; moveFocus?: boolean },
   ) {
-    state.cursor = clampCursor(next, posts.length);
+    state.cursor = clampCursor(next, logPosts.length);
     for (const row of rowEls) {
       const selected = Number(row.dataset.logIndex) === state.cursor;
       row.classList.toggle('retro-terminal-row--selected', selected);
@@ -1193,14 +1213,14 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
     const branchDisplay = desktopEl.querySelector('[data-status-branch]');
     if (branchDisplay) {
-      const post = posts[state.cursor];
+      const post = logPosts[state.cursor];
       branchDisplay.textContent = (post && branchOf(post)) || 'main';
     }
     const selectedDisplay = desktopEl.querySelector('[data-status-selected]');
     if (selectedDisplay) {
       selectedDisplay.textContent = String(state.cursor + 1);
     }
-    persistState();
+    if (!isTagPage) persistState();
   }
 
   // --- Adopt server-rendered windows ---
@@ -1225,12 +1245,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   // Initial cursor: a deep-linked post wins over the stored cursor.
   {
     const match = location.pathname.match(/^\/blog\/([^/.]+)$/);
-    let initial = match ? posts.findIndex((p) => p.slug === match[1]) : -1;
+    let initial = match ? logPosts.findIndex((p) => p.slug === match[1]) : -1;
     if (
       initial < 0 &&
+      !isTagPage &&
       typeof storedState.cursor === 'number' &&
       storedState.cursor >= 0 &&
-      storedState.cursor < posts.length
+      storedState.cursor < logPosts.length
     ) {
       initial = storedState.cursor;
     }
@@ -1377,6 +1398,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
 
     if (target.closest('[data-reader-mode]')) {
+      // The page that comes next is the one in the address.
+      const win = state.windows.find((w) => w.url === location.pathname);
+      const scroller = win && scrollerOf(win);
+      if (scroller) savePlace(scroller);
       document.cookie = 'retro-os=0; path=/; max-age=31536000; samesite=lax';
       location.reload();
       return;
@@ -1571,7 +1596,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
           event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
         if (!onArchive || modified) return;
         event.preventDefault();
-        const post = posts[row ? Number(row.dataset.logIndex) : state.cursor];
+        const post =
+          logPosts[row ? Number(row.dataset.logIndex) : state.cursor];
         if (post) openShow(post.slug);
       }
     } else if (
@@ -1671,11 +1697,15 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
 /**
  * The "archive agent" intro — a vanilla port of GraphLog.tsx's three-phase
- * sequence (thinking 900ms → indexing 2100ms → tool 3800ms → done). The
+ * sequence (thinking 500ms → indexing 850ms → tool 1200ms → done). The
  * server renders the DONE state (crawlers and no-JS visitors always see the
- * finished log); this rewinds and replays it once per browser. Skipped on
- * mobile (<900px), for prefers-reduced-motion, and after first view
- * (AGENT_INTRO_SEEN_KEY). Click or any key skips.
+ * finished log); this rewinds and replays it once per browser. Skipped when
+ * another window is in front, on mobile (<900px), for prefers-reduced-motion,
+ * and after first view (AGENT_INTRO_SEEN_KEY). Click or any key skips.
+ *
+ * Keep it short: the list of posts, the largest text on the homepage, only
+ * shows at the end. The first step is longer, because the window fades in
+ * during its first 330ms.
  */
 function playAgentIntro(desktopEl: HTMLElement) {
   const seen = (() => {
@@ -1694,7 +1724,7 @@ function playAgentIntro(desktopEl: HTMLElement) {
   }
 
   const term = desktopEl.querySelector<HTMLElement>(
-    '[data-retro-window-id="term"]',
+    '[data-retro-window-id="term"].retro-terminal-window--active',
   );
   const agent = term?.querySelector<HTMLElement>('.retro-terminal-agent');
   const step = agent?.querySelector<HTMLElement>(
@@ -1708,7 +1738,7 @@ function playAgentIntro(desktopEl: HTMLElement) {
 
   const DOTS = '<span class="retro-terminal-agent-dots" aria-hidden="true"></span>';
   const DONE_STEP = step.textContent ?? 'Archive mapped to commit log';
-  const DONE_CMD = '$ git log --graph --oneline --all --date=short';
+  const DONE_CMD = cmd.innerHTML.trim();
 
   const loading = document.createElement('div');
   loading.className = 'retro-terminal-content retro-terminal-content--loading';
@@ -1756,7 +1786,7 @@ function playAgentIntro(desktopEl: HTMLElement) {
     }
     step!.textContent = DONE_STEP;
     tool!.classList.remove('retro-terminal-agent-tool--pending');
-    cmd!.textContent = DONE_CMD;
+    cmd!.innerHTML = DONE_CMD;
     loading.remove();
     meta!.style.removeProperty('display');
     content!.style.removeProperty('display');
@@ -1780,9 +1810,9 @@ function playAgentIntro(desktopEl: HTMLElement) {
   loading.addEventListener('click', finish);
   window.addEventListener('keydown', onKeyDown, true);
   timers.push(
-    setTimeout(() => setPhase('indexing'), 900),
-    setTimeout(() => setPhase('tool'), 2100),
-    setTimeout(finish, 3800),
+    setTimeout(() => setPhase('indexing'), 500),
+    setTimeout(() => setPhase('tool'), 850),
+    setTimeout(finish, 1200),
   );
 }
 

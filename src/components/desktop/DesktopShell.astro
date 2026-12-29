@@ -36,20 +36,25 @@ type Focused =
   | 'not-found';
 
 type Props = {
+  /** Every post, also on a tag page: windows can open any of them. */
   posts: TermPost[];
   focused: Focused;
   /** Required when focused === 'show'. */
   post?: TermPost;
+  /** Limits the archive window to the posts with this tag. */
+  tag?: string;
   notFoundPath?: string;
 };
 
-const { posts, focused, post, notFoundPath = '/unknown' } = Astro.props;
+const { posts, focused, post, tag, notFoundPath = '/unknown' } = Astro.props;
+
+const logPosts = tag ? posts.filter((p) => p.tags.includes(tag)) : posts;
 
 const cursor =
   focused === 'show' && post
     ? Math.max(
         0,
-        posts.findIndex((p) => p.slug === post.slug),
+        logPosts.findIndex((p) => p.slug === post.slug),
       )
     : 0;
 
@@ -221,20 +226,22 @@ const termFitW = termFitWidth(posts);
         style={`--retro-term-fit-w: ${termFitW}px`}
       >
         <TermLog
-          posts={posts}
+          posts={logPosts}
+          total={posts.length}
+          tag={tag}
           cursor={cursor}
           titleTag={focused === 'term' ? 'h1' : 'h2'}
         />
         <div class="retro-terminal-status" slot="status">
           <span class="retro-terminal-status-desktop"
-            ><b>{posts.length}</b> commits · branch <b data-status-branch
-              >{branchOf(posts[cursor] ?? { tags: [] }) ?? 'main'}</b
+            ><b>{logPosts.length}</b> commits · branch <b data-status-branch
+              >{branchOf(logPosts[cursor] ?? { tags: [] }) ?? 'main'}</b
             > · cursor <b data-cursor-display
               >{String(cursor + 1).padStart(2, '0')}</b
-            >/{posts.length}</span
+            >/{String(logPosts.length).padStart(2, '0')}</span
           >
           <span class="retro-terminal-status-phone"
-            ><b>{posts.length}</b> posts · <b data-status-selected
+            ><b>{logPosts.length}</b> posts · <b data-status-selected
               >{cursor + 1}</b
             > selected</span
           >
@@ -248,7 +255,7 @@ const termFitW = termFitWidth(posts);
 
     {
       focused === 'show' && post && (
-        <Window id={`show:${post.slug}`} title={windowTitle(`show:${post.slug}`, posts)} active>
+        <Window id={`show:${post.slug}`} title={windowTitle(`show:${post.slug}`, posts)} active role="main">
           <div class="retro-terminal-show-scroll">
             <div class="retro-terminal-show-header retro-only">
               <div class="retro-terminal-show-meta">
