@@ -234,11 +234,15 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
       href="/blog/rss.xml"
     />
 
+    {/*
+      `async`, not `defer`: deferred scripts and modules share one queue, in
+      document order, so the page's own scripts would wait for this one.
+    */}
     {
       import.meta.env.PROD && (
         <script
           is:inline
-          defer
+          async
           crossorigin="anonymous"
           src="https://insightflare.charpeni.com/script.js?siteId=5db13e79-16ef-4175-9171-47fa27e6cf43"
         ></script>
