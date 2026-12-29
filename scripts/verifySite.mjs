@@ -1458,7 +1458,7 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
   check(
     'after that switch, the Tab key continues from there',
     // Within a screen, and not from the first button of the page, nor from the
-    // heading. It can go up a bit, to the Copy button of the code in view.
+    // heading. It can go up a bit, to a link at the start of the paragraph.
     Object.values(tabStops).every(
       ({ from, to }) => from > 900 && Math.abs(to - from) < 900,
     ),
