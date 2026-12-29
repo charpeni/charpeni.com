@@ -1121,6 +1121,11 @@
 }
 
 /* git show window */
+.retro-terminal-show-actions {
+  /* For the phone layout. The others have the "c" key and the button in the
+     corner. */
+  display: none;
+}
 .retro-terminal-show-meta {
   color: #7a7160;
   margin: 0 0 10px;
@@ -2036,14 +2041,12 @@
     padding-left: max(10px, env(safe-area-inset-left));
     padding-right: env(safe-area-inset-right);
   }
-  /* Stamp-style copy button. Explicit centering matters: the button
-     computes to display:flex here, which otherwise pins the label to the
-     box's top-left corner. */
-  .retro-terminal-copy-mobile {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    align-self: start;
+  /* Stamp-style buttons. */
+  .retro-terminal-show-actions {
+    display: grid;
+    gap: 8px;
+  }
+  .retro-terminal-show-actions button {
     min-width: 80px;
     min-height: 44px;
     padding: 0 12px;
@@ -2058,15 +2061,15 @@
     box-shadow: 2px 2px 0 rgba(122, 113, 96, 0.16);
     cursor: pointer;
   }
-  .retro-terminal-copy-mobile:hover,
-  .retro-terminal-copy-mobile:focus-visible {
+  .retro-terminal-show-actions button:hover,
+  .retro-terminal-show-actions button:focus-visible {
     background: #f7ead0;
   }
-  .retro-terminal-copy-mobile:active {
+  .retro-terminal-show-actions button:active {
     transform: translate(1px, 1px);
     box-shadow: none;
   }
-  .retro-terminal-copy-mobile:disabled {
+  .retro-terminal-show-actions button:disabled {
     cursor: wait;
     opacity: 0.65;
   }
@@ -2092,15 +2095,10 @@
   }
   /* The post window's footer duplicates the header's refs line and lists
      keyboard-only shortcuts — dead weight on touch. Drop it and give the
-     article the room; extra bottom padding keeps the last lines clear of
-     the floating reader-mode pill. */
+     article the room. */
   .retro-terminal-window[data-retro-window-id^='show:']
     .retro-terminal-status {
     display: none;
-  }
-  .retro-terminal-window[data-retro-window-id^='show:']
-    .retro-terminal-show-scroll {
-    padding-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 54px);
   }
   /* Legal/404 windows keep their one-line status but lose the esc/drag
      hints that don't exist on touch. */
@@ -2182,7 +2180,7 @@
   .retro-terminal-titlebar,
   .retro-terminal-window .retro-terminal-status,
   .retro-terminal-resize,
-  .retro-terminal-window--active .retro-terminal-copy-mobile,
+  .retro-terminal-window--active .retro-terminal-show-actions,
   .retro-terminal-prose .copy-code-button,
   .retro-terminal-comments {
     display: none;
@@ -2210,8 +2208,7 @@
     overflow: visible;
     background: none;
   }
-  /* The phone layout keeps room at the end for the reader-mode button, which
-   * could fill a last page with nothing on it. */
+  /* No space at the end: it could fill a last page with nothing on it. */
   .retro-terminal-window--active[data-retro-window-id]
     .retro-terminal-show-scroll {
     padding-bottom: 0;

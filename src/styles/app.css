@@ -59,17 +59,6 @@ body {
   min-height: 0;
 }
 
-/* The mobile copy button is server-rendered for all viewports; production
- * only rendered it in compact layouts — replicate with CSS. */
-.retro-terminal-copy-mobile {
-  display: none;
-}
-@media (max-width: 639px), (max-height: 500px) and (pointer: coarse) {
-  .retro-terminal-copy-mobile {
-    display: inline-flex;
-  }
-}
-
 /* Terminal git-log on narrow viewports: production skipped the graph rail
  * entirely below 900px (GraphLog isMobile) — replicate with CSS. */
 @media (max-width: 900px) {

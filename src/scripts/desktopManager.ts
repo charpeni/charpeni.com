@@ -1398,7 +1398,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       return;
     }
 
-    if (target.closest('[data-reader-mode]')) {
+    if (target.closest('[form="reader-mode"]')) {
       event.preventDefault();
       // The page that comes next is the one in the address.
       const win = state.windows.find((w) => w.url === location.pathname);

@@ -1,4 +1,5 @@
 ---
+import PostActions from '@/components/desktop/PostActions.astro';
 import TermLog from '@/components/desktop/TermLog.astro';
 import Window from '@/components/desktop/Window.astro';
 import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
@@ -89,7 +90,12 @@ const termFitW = termFitWidth(posts);
 ---
 
 <div class="retro-terminal-shell" data-desktop-shell>
-  <div class="retro-terminal-desktop">
+  <div
+    class:list={[
+      'retro-terminal-desktop',
+      focused === 'show' && 'retro-terminal-desktop--show-active',
+    ]}
+  >
     {/* Mountains drawn from the contribution history by desktopWallpaper.ts. */}
     <canvas
       class="retro-terminal-wallpaper"
@@ -262,13 +268,7 @@ const termFitW = termFitWidth(posts);
                 </a>
                 {showMetaAfter}
               </div>
-              <button
-                type="button"
-                class="retro-terminal-copy-mobile"
-                data-copy-markdown={post.slug}
-              >
-                Copy
-              </button>
+              <PostActions slug={post.slug} />
             </div>
             <slot name="article" />
             <slot name="comments" />
