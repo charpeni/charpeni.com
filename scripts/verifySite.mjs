@@ -4,11 +4,14 @@
  * keyboard nav, reader mode, legacy params, and the AI-indexing surface.
  * Reader mode needs the worker: `pnpm preview` or a deployment, not `astro dev`.
  *
- * Usage: node scripts/verifySite.mjs [baseUrl]   (default :4321)
+ * Usage: node scripts/verifySite.mjs [baseUrl] [section…] [--shard=1/4]
+ * (default: astro dev on :4321, every section)
  * On hosts without Chromium's system libraries/fonts, point
  * LD_LIBRARY_PATH / FONTCONFIG_FILE at locally extracted copies.
  */
 import { readdirSync, readFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { parseArgs } from 'node:util';
 
 import axe from 'axe-core';
 import { imageSize } from 'image-size';
@@ -16,14 +19,23 @@ import { chromium } from 'playwright';
 
 import { isAnimatedImage } from '../src/lib/isAnimatedImage.ts';
 
-const BASE = process.argv[2] ?? 'http://localhost:4321';
+const {
+  values: { shard },
+  positionals: [BASE = 'http://localhost:4321', ...only],
+} = parseArgs({ allowPositionals: true, options: { shard: { type: 'string' } } });
 // Derived, not hardcoded — every new post used to silently break the three
 // exact-count checks below.
 const POST_COUNT = readdirSync(new URL('../posts', import.meta.url)).filter(
   (f) => f.endsWith('.mdx'),
 ).length;
+const slugs = readdirSync(new URL('../posts', import.meta.url)).flatMap(
+  (file) => (file.endsWith('.mdx') ? [file.slice(0, -'.mdx'.length)] : []),
+);
 // Only on the pages of reader mode.
 const READER_FOOTER = 'class="site links"';
+const READER_COOKIE = { name: 'retro-os', value: '0', url: BASE };
+/** Runs in the page. */
+const isReaderPage = () => document.querySelector('footer.site') !== null;
 const results = [];
 
 function check(name, condition, detail = '') {
@@ -33,325 +45,446 @@ function check(name, condition, detail = '') {
   );
 }
 
+// Most of the time goes to waiting for animations and timers, so the sections
+// run side by side. Each one gets its own browser, because all the pages of one
+// share its clipboard: a section can't rely on another one, nor disturb it. And
+// one that failed or hangs is really over once its browser is closed, as long
+// as it makes its requests through that browser too, not with `fetch`.
+// The live site gets one section at a time: many requests at once can fail.
+const isLocal = ['localhost', '127.0.0.1'].includes(new URL(BASE).hostname);
+// Locally a section keeps about one core busy, and the server needs one too.
+// With less, double taps and animations get too slow for the checks.
+const CONCURRENCY = Number(
+  process.env.VERIFY_CONCURRENCY ??
+    (isLocal ? Math.min(Math.max(availableParallelism() - 1, 1), 8) : 1),
+);
+const SECTION_LIMIT = isLocal ? 60 : 300;
+const sections = [];
+const section = (name, run) => sections.push({ name, run });
+
 // Only the site itself may decide the result. Comments or analytics that hang
 // would hold every `networkidle` below, so other hosts don't resolve at all.
-const browser = await chromium.launch({
+const LAUNCH = {
   args: [
     `--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE ${new URL(BASE).hostname}`,
   ],
-});
-const context = await browser.newContext({
-  viewport: { width: 1400, height: 900 },
-});
-await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-// The archive-agent intro plays once per browser; pre-seed the seen key so
-// the flow checks below exercise the settled terminal. The intro itself has
-// a dedicated fresh-context check at the end of the suite.
-await context.addInitScript(() => {
-  localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
-});
-const page = await context.newPage();
-page.setDefaultTimeout(90_000);
-const READER_COOKIE = { name: 'retro-os', value: '0', url: BASE };
-/** Runs in the page. */
-const isReaderPage = () => document.querySelector('footer.site') !== null;
+};
+
+async function runSection({ name, run }) {
+  const start = performance.now();
+  const browser = await chromium.launch(LAUNCH);
+  const context = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // The archive-agent intro plays once per browser; pre-seed the seen key so
+  // the flow checks below exercise the settled terminal. The intro itself has
+  // dedicated fresh-context checks.
+  await context.addInitScript(() => {
+    localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+  });
+  let timer;
+  // Some browser commands never answer when the page goes away under them.
+  const tooLong = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`still running after ${SECTION_LIMIT} s`)),
+      SECTION_LIMIT * 1000,
+    );
+  });
+  try {
+    await Promise.race([run({ browser, context }), tooLong]);
+  } catch (error) {
+    check(`${name}: every check ran`, false, error.stack);
+  }
+  clearTimeout(timer);
+  await browser.close();
+  return { name, seconds: (performance.now() - start) / 1000 };
+}
 
 // --- Crawler parity: raw HTML is the full terminal desktop + article ---
-const raw = await (
-  await page.request.get(`${BASE}/blog/graphql-enums-are-unsafe`)
-).text();
-check(
-  'raw post HTML: terminal desktop + show window + article server-rendered',
-  raw.includes('retro-terminal-shell') &&
-    raw.includes('retro-terminal-show-title') &&
-    raw.includes('retro-terminal-row') &&
-    !raw.includes(READER_FOOTER),
-);
-check(
-  'raw post HTML: 4 JSON-LD blocks, canonical, markdown alternate',
-  (raw.match(/application\/ld\+json/g) ?? []).length === 4 &&
-    raw.includes(
-      '<link rel="canonical" href="https://charpeni.com/blog/graphql-enums-are-unsafe">',
-    ) &&
-    raw.includes('type="text/markdown"'),
-);
-// Social sites reserve the space from the declared size before they load the
-// image, whatever its format. One request at a time: many at once can fail
-// against the live site.
-const slugs = readdirSync(new URL('../posts', import.meta.url)).flatMap(
-  (file) => (file.endsWith('.mdx') ? [file.slice(0, -'.mdx'.length)] : []),
-);
-const wrongSizes = [];
-// Oxfmt can break a caption, a link or a table cell over several lines, and MDX
-// turns the pieces into paragraphs with margins.
-const splitText = [];
-for (const slug of slugs) {
-  const post = await page.request.get(`${BASE}/blog/${slug}`);
-  if (!post.ok()) {
-    wrongSizes.push(`${slug}: ${post.status()}`);
-    continue;
-  }
-  const html = await post.text();
-  const meta = (property) =>
-    html.match(`<meta property="og:${property}" content="([^"]*)"`)?.[1];
-  const { pathname } = new URL(meta('image'));
-  const { width, height } = imageSize(
-    readFileSync(new URL(`../public${pathname}`, import.meta.url)),
+section('raw HTML', async ({ context }) => {
+  const page = await context.newPage();
+  page.setDefaultTimeout(90_000);
+  const raw = await (
+    await page.request.get(`${BASE}/blog/graphql-enums-are-unsafe`)
+  ).text();
+  check(
+    'raw post HTML: terminal desktop + show window + article server-rendered',
+    raw.includes('retro-terminal-shell') &&
+      raw.includes('retro-terminal-show-title') &&
+      raw.includes('retro-terminal-row') &&
+      !raw.includes(READER_FOOTER),
   );
-  const declared = `${meta('image:width')}x${meta('image:height')}`;
-  const real = `${width}x${height}`;
-  if (declared !== real) {
-    wrongSizes.push(`${pathname}: ${declared}, is ${real}`);
-  }
-  const paragraphs = await page.evaluate(
-    (source) =>
-      Array.from(
-        new DOMParser()
-          .parseFromString(source, 'text/html')
-          .querySelectorAll('.prose :not(blockquote, div, li) > p'),
-        ({ parentElement, textContent }) =>
-          `<${parentElement.localName}> ${textContent.trim()}`,
-      ),
-    html,
+  check(
+    'raw post HTML: 4 JSON-LD blocks, canonical, markdown alternate',
+    (raw.match(/application\/ld\+json/g) ?? []).length === 4 &&
+      raw.includes(
+        '<link rel="canonical" href="https://charpeni.com/blog/graphql-enums-are-unsafe">',
+      ) &&
+      raw.includes('type="text/markdown"'),
   );
-  if (paragraphs.length > 0) {
-    splitText.push(`${slug}: ${paragraphs.join(' ')}`);
+  // Social sites reserve the space from the declared size before they load the
+  // image, whatever its format. One request at a time: many at once can fail
+  // against the live site.
+
+  const wrongSizes = [];
+  // Oxfmt can break a caption, a link or a table cell over several lines, and MDX
+  // turns the pieces into paragraphs with margins.
+  const splitText = [];
+  for (const slug of slugs) {
+    const post = await page.request.get(`${BASE}/blog/${slug}`);
+    if (!post.ok()) {
+      wrongSizes.push(`${slug}: ${post.status()}`);
+      continue;
+    }
+    const html = await post.text();
+    const meta = (property) =>
+      html.match(`<meta property="og:${property}" content="([^"]*)"`)?.[1];
+    const { pathname } = new URL(meta('image'));
+    const { width, height } = imageSize(
+      readFileSync(new URL(`../public${pathname}`, import.meta.url)),
+    );
+    const declared = `${meta('image:width')}x${meta('image:height')}`;
+    const real = `${width}x${height}`;
+    if (declared !== real) {
+      wrongSizes.push(`${pathname}: ${declared}, is ${real}`);
+    }
+    const paragraphs = await page.evaluate(
+      (source) =>
+        Array.from(
+          new DOMParser()
+            .parseFromString(source, 'text/html')
+            .querySelectorAll('.prose :not(blockquote, div, li) > p'),
+          ({ parentElement, textContent }) =>
+            `<${parentElement.localName}> ${textContent.trim()}`,
+        ),
+      html,
+    );
+    if (paragraphs.length > 0) {
+      splitText.push(`${slug}: ${paragraphs.join(' ')}`);
+    }
   }
-}
-check(
-  'every post declares the real size of its social image',
-  wrongSizes.length === 0,
-  wrongSizes.join(', '),
-);
-check(
-  'no caption, link or table cell in a post is split into paragraphs',
-  splitText.length === 0,
-  splitText.length > 0 &&
-    `keep it on one line, below {/* prettier-ignore */}: ${splitText.join(', ')}`,
-);
-const rawHome = await (await page.request.get(`${BASE}/`)).text();
-check(
-  'raw homepage HTML: the first heading is an H1',
-  rawHome.match(/<h[1-6]/)?.[0] === '<h1',
-);
+  check(
+    'every post declares the real size of its social image',
+    wrongSizes.length === 0,
+    wrongSizes.join(', '),
+  );
+  check(
+    'no caption, link or table cell in a post is split into paragraphs',
+    splitText.length === 0,
+    splitText.length > 0 &&
+      `keep it on one line, below {/* prettier-ignore */}: ${splitText.join(', ')}`,
+  );
+  const rawHome = await (await page.request.get(`${BASE}/`)).text();
+  check(
+    'raw homepage HTML: the first heading is an H1',
+    rawHome.match(/<h[1-6]/)?.[0] === '<h1',
+  );
+});
 
 // --- Desktop home: term window, adoption, keyboard ---
-await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
-await page.waitForFunction(() => window.__osReady === true);
-check(
-  'window manager ready; term window adopted with px geometry',
-  await page.evaluate(() => {
-    const term = document.querySelector(
-      '[data-retro-window-id="term"]',
-    );
-    return (
-      term !== null &&
-      !term.classList.contains('retro-terminal-window--ssr') &&
-      term.style.left.endsWith('px') &&
-      term.classList.contains('retro-terminal-window--active')
-    );
-  }),
-);
-check(
-  // The card and the footer sit on the desktop behind every window, so the
-  // home window has to open in the band between them.
-  'term window opens clear of the profile card and the footer',
-  await page.evaluate(() => {
-    const [term, card, footer] = [
-      '[data-retro-window-id="term"]',
-      '.retro-terminal-profile',
-      '.retro-terminal-footer',
-    ].map((selector) => document.querySelector(selector));
-    return (
-      term.offsetTop >= card.offsetTop + card.offsetHeight &&
-      term.offsetTop + term.offsetHeight <= footer.offsetTop
-    );
-  }),
-);
-check(
-  `term log lists all ${POST_COUNT} posts with graph svg + hashes`,
-  (await page.locator('[data-log-index]').count()) === POST_COUNT &&
-    (await page.locator('.retro-terminal-graph').count()) === POST_COUNT &&
-    (await page.locator('.retro-terminal-hash').count()) === POST_COUNT,
-);
+section('desktop home', async ({ context }) => {
+  const page = await context.newPage();
+  page.setDefaultTimeout(90_000);
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.__osReady === true);
+  check(
+    'window manager ready; term window adopted with px geometry',
+    await page.evaluate(() => {
+      const term = document.querySelector(
+        '[data-retro-window-id="term"]',
+      );
+      return (
+        term !== null &&
+        !term.classList.contains('retro-terminal-window--ssr') &&
+        term.style.left.endsWith('px') &&
+        term.classList.contains('retro-terminal-window--active')
+      );
+    }),
+  );
+  check(
+    // The card and the footer sit on the desktop behind every window, so the
+    // home window has to open in the band between them.
+    'term window opens clear of the profile card and the footer',
+    await page.evaluate(() => {
+      const [term, card, footer] = [
+        '[data-retro-window-id="term"]',
+        '.retro-terminal-profile',
+        '.retro-terminal-footer',
+      ].map((selector) => document.querySelector(selector));
+      return (
+        term.offsetTop >= card.offsetTop + card.offsetHeight &&
+        term.offsetTop + term.offsetHeight <= footer.offsetTop
+      );
+    }),
+  );
+  check(
+    `term log lists all ${POST_COUNT} posts with graph svg + hashes`,
+    (await page.locator('[data-log-index]').count()) === POST_COUNT &&
+      (await page.locator('.retro-terminal-graph').count()) === POST_COUNT &&
+      (await page.locator('.retro-terminal-hash').count()) === POST_COUNT,
+  );
 
-// Adoption probe: a JS property on the adopted node survives interactions.
-await page.evaluate(() => {
-  document.querySelector('[data-retro-window-id="term"]').__adopted = 'yes';
-});
+  // Adoption probe: a JS property on the adopted node survives interactions.
+  await page.evaluate(() => {
+    document.querySelector('[data-retro-window-id="term"]').__adopted = 'yes';
+  });
 
-// Drag the term window by its titlebar.
-const before = await page.evaluate(() => {
-  const el = document.querySelector('[data-retro-window-id="term"]');
-  return { x: parseInt(el.style.left), y: parseInt(el.style.top) };
-});
-const bar = await page
-  .locator('[data-retro-window-id="term"] .retro-terminal-titlebar')
-  .boundingBox();
-await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
-await page.mouse.down();
-await page.mouse.move(bar.x + bar.width / 2 + 80, bar.y + bar.height / 2 + 50, {
-  steps: 4,
-});
-await page.mouse.up();
-check(
-  'term window drags via adopted-node style writes',
-  await page.evaluate(
-    ({ x, y }) => {
+  // Drag the term window by its titlebar.
+  const before = await page.evaluate(() => {
+    const el = document.querySelector('[data-retro-window-id="term"]');
+    return { x: parseInt(el.style.left), y: parseInt(el.style.top) };
+  });
+  const bar = await page
+    .locator('[data-retro-window-id="term"] .retro-terminal-titlebar')
+    .boundingBox();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width / 2 + 80, bar.y + bar.height / 2 + 50, {
+      steps: 4,
+  });
+  await page.mouse.up();
+  check(
+    'term window drags via adopted-node style writes',
+    await page.evaluate(
+      ({ x, y }) => {
       const el = document.querySelector('[data-retro-window-id="term"]');
       return (
         parseInt(el.style.left) === x + 80 &&
         parseInt(el.style.top) === y + 50 &&
         el.__adopted === 'yes'
       );
-    },
-    before,
-  ),
-);
-
-// A modified click on an archive row is the browser's: it opens the post in
-// a new tab and neither selects the row nor opens a window in place.
-{
-  const cursorBefore = await page.evaluate(
-    () => document.querySelector('.retro-terminal-row--selected')?.dataset.logIndex,
+      },
+      before,
+    ),
   );
-  const [tab] = await Promise.all([
-    context.waitForEvent('page', { timeout: 5000 }).catch(() => null),
-    page.click('[data-log-index="3"] .retro-terminal-msg', {
-      modifiers: ['ControlOrMeta'],
-    }),
-  ]);
-  const slug = await page.getAttribute('[data-log-index="3"]', 'data-log-slug');
+
+  // A modified click on an archive row is the browser's: it opens the post in
+  // a new tab and neither selects the row nor opens a window in place.
+  {
+    const cursorBefore = await page.evaluate(
+      () => document.querySelector('.retro-terminal-row--selected')?.dataset.logIndex,
+    );
+    const [tab] = await Promise.all([
+      context.waitForEvent('page', { timeout: 5000 }).catch(() => null),
+      page.click('[data-log-index="3"] .retro-terminal-msg', {
+        modifiers: ['ControlOrMeta'],
+      }),
+    ]);
+    const slug = await page.getAttribute('[data-log-index="3"]', 'data-log-slug');
+    check(
+      'Ctrl/Cmd+click on an archive row opens the post in a new tab',
+      tab !== null &&
+        new URL(tab.url()).pathname === `/blog/${slug}` &&
+        (await page.evaluate(
+          (expectedCursor) =>
+            location.pathname === '/' &&
+            !document.querySelector('[data-retro-window-id^="show:"]') &&
+            document.querySelector('.retro-terminal-row--selected')?.dataset
+              .logIndex === expectedCursor,
+          cursorBefore,
+        )),
+    );
+    await tab?.close();
+  }
+
+  // Keyboard: ArrowDown then Enter opens the second post. It can be any post,
+  // even one that opens with a page load, so only its window and URL count here.
+  const secondPost = await page.getAttribute(
+    '[data-log-index="1"]',
+    'data-log-slug',
+  );
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(
+    (id) =>
+      window.__osReady === true &&
+      document.querySelector(`[data-retro-window-id="${id}"] .prose`),
+    `show:${secondPost}`,
+  );
   check(
-    'Ctrl/Cmd+click on an archive row opens the post in a new tab',
-    tab !== null &&
-      new URL(tab.url()).pathname === `/blog/${slug}` &&
-      (await page.evaluate(
-        (expectedCursor) =>
-          location.pathname === '/' &&
-          !document.querySelector('[data-retro-window-id^="show:"]') &&
-          document.querySelector('.retro-terminal-row--selected')?.dataset
-            .logIndex === expectedCursor,
-        cursorBefore,
-      )),
+    'ArrowDown and Enter open the second post',
+    await page.evaluate(
+      (slug) =>
+        location.pathname === `/blog/${slug}` &&
+        document.querySelector('.retro-terminal-window--active').dataset
+          .retroWindowId === `show:${slug}`,
+      secondPost,
+    ),
   );
-  await tab?.close();
-}
+  await page.keyboard.press('Escape');
 
-// Keyboard: ArrowDown then Enter opens the second post. It can be any post,
-// even one that opens with a page load, so only its window and URL count here.
-const secondPost = await page.getAttribute(
-  '[data-log-index="1"]',
-  'data-log-slug',
-);
-await page.keyboard.press('ArrowDown');
-await page.keyboard.press('Enter');
-await page.waitForFunction(
-  (id) =>
-    window.__osReady === true &&
-    document.querySelector(`[data-retro-window-id="${id}"] .prose`),
-  `show:${secondPost}`,
-);
-check(
-  'ArrowDown and Enter open the second post',
-  await page.evaluate(
-    (slug) =>
-      location.pathname === `/blog/${slug}` &&
-      document.querySelector('.retro-terminal-window--active').dataset
-        .retroWindowId === `show:${slug}`,
-    secondPost,
-  ),
-);
-await page.keyboard.press('Escape');
-
-// The next checks need a long post with code, opened without a page load.
-await page.evaluate(() => {
-  document.querySelector('[data-retro-window-id="term"]').__adopted = 'yes';
-});
-await page
-  .locator('[data-log-slug="graphql-enums-are-unsafe"]')
-  .dispatchEvent('dblclick');
-await page.waitForSelector(
-  '[data-retro-window-id="show:graphql-enums-are-unsafe"] .prose',
-);
-check(
-  'opening a post adopts its partial content and pushes its URL',
+  // The next checks need a long post with code, opened without a page load.
   await page.evaluate(() => {
-    const win = document.querySelector('[data-retro-window-id^="show:"]');
-    const slug = win.dataset.retroWindowId.slice(5);
-    return (
-      location.pathname === `/blog/${slug}` &&
-      win.querySelector('.retro-terminal-show-title') !== null &&
-      document.querySelector('[data-retro-window-id="term"]').__adopted ===
-        'yes'
-    );
-  }),
-);
-check(
-  'show window stacked above term via z-index (stable DOM order)',
-  await page.evaluate(() => {
-    const term = document.querySelector('[data-retro-window-id="term"]');
-    const show = document.querySelector('[data-retro-window-id^="show:"]');
-    return (
-      Number(show.style.zIndex) > Number(term.style.zIndex) &&
-      term.compareDocumentPosition(show) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    );
-  }),
-);
-check(
-  'client-opened post window is scrollable (not stuck until refresh)',
-  await page.evaluate(async () => {
-    const scroll = document.querySelector(
-      '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
-    );
-    if (!scroll || scroll.scrollHeight <= scroll.clientHeight) return false;
-    scroll.scrollTop = 250;
-    await new Promise((r) => requestAnimationFrame(r));
-    return scroll.scrollTop === 250;
-  }),
-);
-check(
-  'client-opened post window scrolls from the keyboard (Space, PageDown)',
-  await (async () => {
-    const scrollTop = () =>
-      page.evaluate(
-        () =>
-          document.querySelector(
-            '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
-          ).scrollTop,
-      );
+    document.querySelector('[data-retro-window-id="term"]').__adopted = 'yes';
+  });
+  await page
+    .locator('[data-log-slug="graphql-enums-are-unsafe"]')
+    .dispatchEvent('dblclick');
+  await page.waitForSelector(
+    '[data-retro-window-id="show:graphql-enums-are-unsafe"] .prose',
+  );
+  check(
+    'opening a post adopts its partial content and pushes its URL',
     await page.evaluate(() => {
-      document.querySelector(
+      const win = document.querySelector('[data-retro-window-id^="show:"]');
+      const slug = win.dataset.retroWindowId.slice(5);
+      return (
+        location.pathname === `/blog/${slug}` &&
+        win.querySelector('.retro-terminal-show-title') !== null &&
+        document.querySelector('[data-retro-window-id="term"]').__adopted ===
+          'yes'
+      );
+    }),
+  );
+  check(
+    'show window stacked above term via z-index (stable DOM order)',
+    await page.evaluate(() => {
+      const term = document.querySelector('[data-retro-window-id="term"]');
+      const show = document.querySelector('[data-retro-window-id^="show:"]');
+      return (
+        Number(show.style.zIndex) > Number(term.style.zIndex) &&
+        term.compareDocumentPosition(show) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    }),
+  );
+  check(
+    'client-opened post window is scrollable (not stuck until refresh)',
+    await page.evaluate(async () => {
+      const scroll = document.querySelector(
         '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
-      ).scrollTop = 0;
-    });
-    await page.keyboard.press('Space');
-    await page.waitForTimeout(400);
-    const afterSpace = await scrollTop();
-    await page.keyboard.press('PageDown');
-    await page.waitForTimeout(400);
-    return afterSpace > 0 && (await scrollTop()) > afterSpace;
-  })(),
-);
-check(
-  'terminal-opened window: copy buttons injected + Giscus embed added',
+      );
+      if (!scroll || scroll.scrollHeight <= scroll.clientHeight) return false;
+      scroll.scrollTop = 250;
+      await new Promise((r) => requestAnimationFrame(r));
+      return scroll.scrollTop === 250;
+    }),
+  );
+  check(
+    'client-opened post window scrolls from the keyboard (Space, PageDown)',
+    await (async () => {
+      const scrollTop = () =>
+        page.evaluate(
+          () =>
+            document.querySelector(
+              '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
+            ).scrollTop,
+        );
+      await page.evaluate(() => {
+        document.querySelector(
+          '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
+        ).scrollTop = 0;
+      });
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(400);
+      const afterSpace = await scrollTop();
+      await page.keyboard.press('PageDown');
+      await page.waitForTimeout(400);
+      return afterSpace > 0 && (await scrollTop()) > afterSpace;
+    })(),
+  );
+  check(
+    'terminal-opened window: copy buttons injected + Giscus embed added',
+    await page.evaluate(() => {
+      const win = document.querySelector('[data-retro-window-id^="show:"]');
+      return (
+        win.querySelectorAll('.copy-code-button').length > 0 &&
+        win.querySelector('.giscus-host[data-giscus-init]') !== null
+      );
+    }),
+  );
+  await page.screenshot({ path: 'docs/desktop-post-window.png' });
+
+  // --- Accessibility: dialog semantics + F6 window cycling ---
+  check(
+    'windows expose a labelled role (term=region, others=dialog)',
+    await page.evaluate(() => {
+      const wins = [...document.querySelectorAll('.retro-terminal-window')];
+      if (wins.length < 2) return false;
+      const term = document.querySelector('[data-retro-window-id="term"]');
+      const show = document.querySelector('[data-retro-window-id^="show:"]');
+      return (
+        term.getAttribute('role') === 'region' &&
+        show.getAttribute('role') === 'dialog' &&
+        wins.every((w) => {
+          const id = w.getAttribute('aria-labelledby');
+          return Boolean(id && document.getElementById(id)?.textContent);
+        })
+      );
+    }),
+  );
+  check(
+    'F6 cycles focus to another window; Shift+F6 returns',
+    await (async () => {
+      // Focus lands on the window's scroller, so resolve the window from it.
+      const focusedWindow = () =>
+        page.evaluate(
+          () =>
+            document.activeElement?.closest('[data-retro-window-id]')?.dataset
+              .retroWindowId,
+        );
+      const first = await focusedWindow();
+      await page.keyboard.press('F6');
+      const second = await focusedWindow();
+      await page.keyboard.press('Shift+F6');
+      const third = await focusedWindow();
+      return first && second && first !== second && third === first;
+    })(),
+  );
+  // After Shift+F6 focus is back on the show window (third === first).
+
+  // Escape closes the show window; term refocuses; URL returns to '/'.
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(
+    () => !document.querySelector('[data-retro-window-id^="show:"]'),
+  );
+  check(
+    'Escape closed the window; term refocused; URL back to /',
+    await page.evaluate(
+      () =>
+        location.pathname === '/' &&
+        document
+          .querySelector('[data-retro-window-id="term"]')
+          .classList.contains('retro-terminal-window--active'),
+    ),
+  );
+  await page.screenshot({ path: 'docs/desktop-home.png' });
+
+  // --- Tier 4: soft term-close (minimize + launcher, no reload) ---
   await page.evaluate(() => {
-    const win = document.querySelector('[data-retro-window-id^="show:"]');
-    return (
-      win.querySelectorAll('.copy-code-button').length > 0 &&
-      win.querySelector('.giscus-host[data-giscus-init]') !== null
-    );
-  }),
-);
-await page.screenshot({ path: 'docs/desktop-post-window.png' });
+    window.__probe = 'alive';
+  });
+  await page.click('[data-retro-window-id="term"] .retro-terminal-close');
+  check(
+    'closing the term minimizes it (no reload) and shows the launcher',
+    await page.evaluate(() => {
+      const term = document.querySelector('[data-retro-window-id="term"]');
+      return (
+        window.__probe === 'alive' &&
+        term !== null &&
+        term.classList.contains('retro-terminal-window--minimized') &&
+        document.querySelector('.retro-terminal-launcher') !== null
+      );
+    }),
+  );
+  await page.click('.retro-terminal-launcher');
+  check(
+    'the launcher restores the term without a reload',
+    await page.evaluate(() => {
+      const term = document.querySelector('[data-retro-window-id="term"]');
+      return (
+        window.__probe === 'alive' &&
+        !term.classList.contains('retro-terminal-window--minimized') &&
+        document.querySelector('.retro-terminal-launcher') === null
+      );
+    }),
+  );
+});
 
 // --- Touch screens with room for the desktop: one tap opens a post ---
-{
-  const touchContext = await browser.newContext({
-    viewport: { width: 1024, height: 768 },
-    hasTouch: true,
-  });
+const openTablet = async (browser, viewport) => {
+  const touchContext = await browser.newContext({ viewport, hasTouch: true });
   await touchContext.addInitScript(() => {
     localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
   });
@@ -363,6 +496,33 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
     await tablet.waitForTimeout(600);
     return tablet.locator('[data-retro-window-id^="show:"]').count();
   };
+  const finger = await touchContext.newCDPSession(tablet);
+  // The page gets these times with the events, so a slow machine can't turn a
+  // double tap into two taps that are too far apart.
+  const touch = (type, time, ...touchPoints) =>
+    finger.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints,
+      timestamp: time / 1000,
+    });
+  /** Presses again after 250 ms, and `look` can look at the page before that. */
+  const doubleTap = async (point, look, held = 0) => {
+    const start = Date.now();
+    await touch('touchStart', start, point);
+    await touch('touchEnd', start);
+    const [seen] = await Promise.all([look(), tablet.waitForTimeout(250)]);
+    await touch('touchStart', start + 250, point);
+    await tablet.waitForTimeout(held);
+    await touch('touchEnd', start + 250 + held);
+    return seen;
+  };
+  return { touchContext, tablet, row, openPosts, doubleTap };
+};
+section('tap', async ({ browser }) => {
+  const { touchContext, tablet, row, openPosts } = await openTablet(browser, {
+    width: 1024,
+    height: 768,
+  });
   await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
   await tablet.waitForFunction(() => window.__osReady === true);
   const hint = await tablet.evaluate(
@@ -389,54 +549,6 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
       hint.includes('tap a commit'),
     JSON.stringify({ afterClick, selected, afterTap, hint }),
   );
-  // A second quick tap, out of habit, must not reach the window that opened
-  // under it, even when the finger leaves the screen after the time of a double
-  // tap. Cover that window with a link to another post.
-  const finger = await touchContext.newCDPSession(tablet);
-  for (const [name, held] of [
-    ['the second tap of a double tap', 0],
-    ['a second tap released late', 230],
-  ]) {
-    await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
-    await tablet.waitForFunction(() => window.__osReady === true);
-    await tablet.evaluate(() => {
-      new MutationObserver(() => {
-        const post = document.querySelector('[data-retro-window-id^="show:"]');
-        if (!post || post.querySelector('[data-cover]')) return;
-        const link = document.createElement('a');
-        link.dataset.cover = '';
-        link.href = '/blog/graphql-enums-are-unsafe';
-        link.style.cssText = 'position:absolute;inset:0;z-index:9';
-        post.append(link);
-      }).observe(document.body, { childList: true, subtree: true });
-    });
-    await row.scrollIntoViewIfNeeded();
-    const box = await row.locator('.retro-terminal-msg').boundingBox();
-    const point = { x: box.x + 20, y: box.y + 5 };
-    const secondPress = tablet.waitForTimeout(250);
-    await tablet.touchscreen.tap(point.x, point.y);
-    await tablet
-      .waitForSelector('[data-cover]', { state: 'attached', timeout: 5_000 })
-      .catch(() => {});
-    await secondPress;
-    await finger.send('Input.dispatchTouchEvent', {
-      type: 'touchStart',
-      touchPoints: [point],
-    });
-    await tablet.waitForTimeout(held);
-    await finger.send('Input.dispatchTouchEvent', {
-      type: 'touchEnd',
-      touchPoints: [],
-    });
-    const afterDoubleTap = await openPosts();
-    await tablet.touchscreen.tap(point.x, point.y);
-    const afterThirdTap = await openPosts();
-    check(
-      `${name} does not click inside the opened post`,
-      afterDoubleTap === 1 && afterThirdTap === 2,
-      JSON.stringify({ afterDoubleTap, afterThirdTap }),
-    );
-  }
   // Close is somewhere else, so it works right away: here once the window has
   // finished scaling in, which is still within the time of a double tap.
   await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
@@ -459,9 +571,64 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
     close !== null && afterClose === 0,
     JSON.stringify({ afterClose }),
   );
-  // On a wide screen the post opens beside the row, and the second tap lands on
-  // the archive again. That must not bring the archive back to the front.
-  await tablet.setViewportSize({ width: 1440, height: 768 });
+  await touchContext.close();
+});
+
+// A second quick tap, out of habit, must not reach the window that opened
+// under it, even when the finger leaves the screen after the time of a double
+// tap. Cover that window with a link to another post.
+section('double tap', async ({ browser }) => {
+  const { touchContext, tablet, row, openPosts, doubleTap } = await openTablet(
+    browser,
+    { width: 1024, height: 768 },
+  );
+  for (const [name, held] of [
+    ['the second tap of a double tap', 0],
+    ['a second tap released late', 230],
+  ]) {
+    await tablet.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+    await tablet.waitForFunction(() => window.__osReady === true);
+    await tablet.evaluate(() => {
+      new MutationObserver(() => {
+        const post = document.querySelector('[data-retro-window-id^="show:"]');
+        if (!post || post.querySelector('[data-cover]')) return;
+        const link = document.createElement('a');
+        link.dataset.cover = '';
+        link.href = '/blog/graphql-enums-are-unsafe';
+        link.style.cssText = 'position:absolute;inset:0;z-index:9';
+        post.append(link);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await row.scrollIntoViewIfNeeded();
+    const box = await row.locator('.retro-terminal-msg').boundingBox();
+    const point = { x: box.x + 20, y: box.y + 5 };
+    await doubleTap(
+      point,
+      () =>
+        tablet
+          .waitForSelector('[data-cover]', { state: 'attached', timeout: 5_000 })
+          .catch(() => {}),
+      held,
+    );
+    const afterDoubleTap = await openPosts();
+    await tablet.touchscreen.tap(point.x, point.y);
+    const afterThirdTap = await openPosts();
+    check(
+      `${name} does not click inside the opened post`,
+      afterDoubleTap === 1 && afterThirdTap === 2,
+      JSON.stringify({ afterDoubleTap, afterThirdTap }),
+    );
+  }
+  await touchContext.close();
+});
+
+// On a wide screen the post opens beside the row, and the second tap lands on
+// the archive again. That must not bring the archive back to the front.
+section('double tap on a wide screen', async ({ browser }) => {
+  const { touchContext, tablet, openPosts, doubleTap } = await openTablet(
+    browser,
+    { width: 1440, height: 768 },
+  );
   for (const slug of [
     'the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
     'dont-blindly-use-usetransition-everywhere',
@@ -470,91 +637,44 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
     await tablet.waitForFunction(() => window.__osReady === true);
     const wideRow = tablet.locator(`[data-log-slug="${slug}"]`);
     await wideRow.scrollIntoViewIfNeeded();
-    await tablet.evaluate(() => (window.__samePage = true));
+    // Every window that comes to the front, even for a moment.
+    await tablet.evaluate(() => {
+      window.__inFront = [];
+      new MutationObserver(() => {
+        const id = document.querySelector('.retro-terminal-window--active')
+          ?.dataset.retroWindowId;
+        if (id !== window.__inFront.at(-1)) window.__inFront.push(id);
+      }).observe(document.body, { attributeFilter: ['class'], subtree: true });
+    });
     const box = await wideRow.boundingBox();
-    const [left, top] = [box.x + 8, box.y + box.height / 2];
-    await tablet.touchscreen.tap(left, top);
-    await tablet.waitForTimeout(200);
-    const under = await tablet.evaluate(
-      ([px, py]) =>
-        document.elementFromPoint(px, py).closest('[data-log-slug]')?.dataset
-          .logSlug,
-      [left, top],
-    );
-    await tablet.touchscreen.tap(left, top);
+    const point = { x: box.x + 8, y: box.y + box.height / 2 };
+    const under = await doubleTap(point, async () => {
+      await tablet.waitForTimeout(200);
+      return tablet.evaluate(
+        ({ x, y }) =>
+          document.elementFromPoint(x, y).closest('[data-log-slug]')?.dataset
+            .logSlug,
+        point,
+      );
+    });
     await openPosts();
+    // Missing if the page has loaded again.
     const after = await tablet.evaluate(() => [
-      document.querySelector('.retro-terminal-window--active')?.dataset
-        .retroWindowId,
+      window.__inFront?.join(' → '),
       location.pathname,
-      window.__samePage,
     ]);
     check(
       `a double tap on a row that stays visible opens ${slug}`,
-      under === slug && after.join() === `show:${slug},/blog/${slug},true`,
+      under === slug && after.join() === `show:${slug},/blog/${slug}`,
       JSON.stringify({ under, after }),
     );
   }
   await touchContext.close();
-}
-
-// --- Accessibility: dialog semantics + F6 window cycling ---
-check(
-  'windows expose a labelled role (term=region, others=dialog)',
-  await page.evaluate(() => {
-    const wins = [...document.querySelectorAll('.retro-terminal-window')];
-    if (wins.length < 2) return false;
-    const term = document.querySelector('[data-retro-window-id="term"]');
-    const show = document.querySelector('[data-retro-window-id^="show:"]');
-    return (
-      term.getAttribute('role') === 'region' &&
-      show.getAttribute('role') === 'dialog' &&
-      wins.every((w) => {
-        const id = w.getAttribute('aria-labelledby');
-        return Boolean(id && document.getElementById(id)?.textContent);
-      })
-    );
-  }),
-);
-check(
-  'F6 cycles focus to another window; Shift+F6 returns',
-  await (async () => {
-    // Focus lands on the window's scroller, so resolve the window from it.
-    const focusedWindow = () =>
-      page.evaluate(
-        () =>
-          document.activeElement?.closest('[data-retro-window-id]')?.dataset
-            .retroWindowId,
-      );
-    const first = await focusedWindow();
-    await page.keyboard.press('F6');
-    const second = await focusedWindow();
-    await page.keyboard.press('Shift+F6');
-    const third = await focusedWindow();
-    return first && second && first !== second && third === first;
-  })(),
-);
-// After Shift+F6 focus is back on the show window (third === first).
-
-// Escape closes the show window; term refocuses; URL returns to '/'.
-await page.keyboard.press('Escape');
-await page.waitForFunction(
-  () => !document.querySelector('[data-retro-window-id^="show:"]'),
-);
-check(
-  'Escape closed the window; term refocused; URL back to /',
-  await page.evaluate(
-    () =>
-      location.pathname === '/' &&
-      document
-        .querySelector('[data-retro-window-id="term"]')
-        .classList.contains('retro-terminal-window--active'),
-  ),
-);
-await page.screenshot({ path: 'docs/desktop-home.png' });
+});
 
 // --- A post is a window in the terminal, and the page itself elsewhere ---
-{
+section('roles of a post', async ({ browser, context }) => {
+  const page = await context.newPage();
   const roles = {};
   let isTabStop = false;
   /** Pages whose HTML doesn't have one main content, with a heading. */
@@ -620,10 +740,10 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
       roles['no JavaScript'] === 'main',
     JSON.stringify({ ...roles, isTabStop }),
   );
-}
+});
 
 // --- Without JavaScript, the parts of the desktop don't cover any text ---
-{
+section('without JavaScript', async ({ browser }) => {
   const covered = [];
   for (const width of [360, 700, 901, 1280]) {
     const plainContext = await browser.newContext({
@@ -694,10 +814,10 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
     covered.length === 0,
     covered.join('; '),
   );
-}
+});
 
 // --- Maximized is a choice: an empty desktop must not turn it on ---
-{
+section('maximized', async ({ context }) => {
   const tab = await context.newPage();
   await tab.goto(`${BASE}/`, { waitUntil: 'networkidle' });
   await tab.waitForFunction(() => window.__osReady === true);
@@ -737,7 +857,7 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
     JSON.stringify({ minimized, opened, closed }),
   );
   await tab.close();
-}
+});
 
 // --- The page's H1 is the title of the window in front ---
 // Runs in the page. Not getByRole(): it ignores aria-level on an h1 or h2.
@@ -751,7 +871,7 @@ const h1s = () =>
     )
     .map((heading) => heading.textContent.trim())
     .join(', ');
-{
+section('H1', async ({ browser }) => {
   const h1Context = await browser.newContext();
   await h1Context.addInitScript(() => {
     localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
@@ -824,62 +944,34 @@ const h1s = () =>
     wrong.join(' / '),
   );
   await h1Context.close();
-}
+});
 
 // --- Analytics: the page's own scripts don't wait for them ---
-// The request stays open, as with a server that takes too long to answer. The
-// tag is only in a production build, so a page that never asks fails as well.
-const analyticsPage = await context.newPage();
-let analyticsRequests = 0;
-await analyticsPage.route('https://insightflare.charpeni.com/**', () => {
-  analyticsRequests += 1;
-});
-await analyticsPage.goto(`${BASE}/`, { waitUntil: 'commit' });
-const startedWithoutAnalytics = await analyticsPage
-  .waitForFunction(() => window.__osReady === true, null, { timeout: 10_000 })
-  .then(
-    () => true,
-    () => false,
+section('analytics', async ({ context }) => {
+  // The request stays open, as with a server that takes too long to answer. The
+  // tag is only in a production build, so a page that never asks fails as well.
+  const analyticsPage = await context.newPage();
+  let analyticsRequests = 0;
+  await analyticsPage.route('https://insightflare.charpeni.com/**', () => {
+    analyticsRequests += 1;
+  });
+  await analyticsPage.goto(`${BASE}/`, { waitUntil: 'commit' });
+  const startedWithoutAnalytics = await analyticsPage
+    .waitForFunction(() => window.__osReady === true, null, { timeout: 10_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    'the desktop starts while the analytics script is still loading',
+    startedWithoutAnalytics && analyticsRequests === 1,
+    `started: ${startedWithoutAnalytics}, requests: ${analyticsRequests}`,
   );
-check(
-  'the desktop starts while the analytics script is still loading',
-  startedWithoutAnalytics && analyticsRequests === 1,
-  `started: ${startedWithoutAnalytics}, requests: ${analyticsRequests}`,
-);
-await analyticsPage.close();
-
-// --- Tier 4: soft term-close (minimize + launcher, no reload) ---
-await page.evaluate(() => {
-  window.__probe = 'alive';
+  await analyticsPage.close();
 });
-await page.click('[data-retro-window-id="term"] .retro-terminal-close');
-check(
-  'closing the term minimizes it (no reload) and shows the launcher',
-  await page.evaluate(() => {
-    const term = document.querySelector('[data-retro-window-id="term"]');
-    return (
-      window.__probe === 'alive' &&
-      term !== null &&
-      term.classList.contains('retro-terminal-window--minimized') &&
-      document.querySelector('.retro-terminal-launcher') !== null
-    );
-  }),
-);
-await page.click('.retro-terminal-launcher');
-check(
-  'the launcher restores the term without a reload',
-  await page.evaluate(() => {
-    const term = document.querySelector('[data-retro-window-id="term"]');
-    return (
-      window.__probe === 'alive' &&
-      !term.classList.contains('retro-terminal-window--minimized') &&
-      document.querySelector('.retro-terminal-launcher') === null
-    );
-  }),
-);
 
 // --- Enter acts on what has focus, not always on the selected post ---
-{
+section('Enter', async ({ context }) => {
   const tab = await context.newPage();
   const openHome = async () => {
     await tab.goto(`${BASE}/`, { waitUntil: 'networkidle' });
@@ -933,106 +1025,111 @@ check(
     (await pathAfterEnter()) === row.path,
   );
   await tab.close();
-}
+});
 
 // --- Deep link: server-rendered show window ---
-const page2 = await context.newPage();
-page2.setDefaultTimeout(90_000);
-await page2.goto(`${BASE}/blog/be-careful-with-javascript-default-parameters`, {
-  waitUntil: 'networkidle',
-});
-await page2.waitForFunction(() => window.__osReady === true);
-check(
-  'deep link: show window server-rendered, active, with twoslash content',
-  await page2.evaluate(() => {
-    const win = document.querySelector(
-      '[data-retro-window-id="show:be-careful-with-javascript-default-parameters"]',
-    );
-    return (
-      win !== null &&
-      win.classList.contains('retro-terminal-window--active') &&
-      win.querySelector('.shiki') !== null
-    );
-  }),
-);
-check(
-  'copy buttons injected into article code blocks',
-  (await page2.locator('.code-block .copy-code-button').count()) > 0,
-);
-// A deep link starts with focus on <body>: the first scroll key has to reach
-// the post, and the first Tab has to enter its window (not the links behind).
-check(
-  'deep link: the post scrolls from the keyboard with nothing focused',
-  await (async () => {
-    await page2.keyboard.press('PageDown');
-    await page2.waitForTimeout(400);
-    return page2.evaluate(
-      () =>
-        document.querySelector(
-          '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
-        ).scrollTop > 0,
-    );
-  })(),
-);
-await page2.reload({ waitUntil: 'networkidle' });
-await page2.waitForFunction(() => window.__osReady === true);
-await page2.keyboard.press('Tab');
-check(
-  'deep link: the first Tab enters the post window',
-  await page2.evaluate(
-    () =>
-      document.activeElement?.closest('[data-retro-window-id]')?.dataset
-        .retroWindowId === 'show:be-careful-with-javascript-default-parameters',
-  ),
-);
-// The manager keeps the tab title in sync with the focused window. On load
-// that must not change the title the server sent, whatever the page.
-const servedTitles = {};
-for (const path of [
-  '/',
-  '/tags/react',
-  '/contributions',
-  '/contact',
-  '/disclaimer',
-  '/privacy-policy',
-  '/blog/graphql-enums-are-unsafe',
-]) {
-  const served = await page2.evaluate(async (url) => {
-    const html = await (await fetch(url)).text();
-    return new DOMParser().parseFromString(html, 'text/html').title;
-  }, `${BASE}${path}`);
-  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+section('deep link', async ({ context }) => {
+  const page2 = await context.newPage();
+  page2.setDefaultTimeout(90_000);
+  await page2.goto(`${BASE}/blog/be-careful-with-javascript-default-parameters`, {
+      waitUntil: 'networkidle',
+  });
   await page2.waitForFunction(() => window.__osReady === true);
-  const title = await page2.title();
-  check(`${path} keeps its own tab title`, title === served, title);
-  servedTitles[path] = served;
-}
-// The latest-PRs window opens without changing the URL, so the title stays.
-// Closing it focuses the window behind it, whose URL and title come back.
-for (const path of ['/contributions', '/tags/react']) {
-  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
-  await page2.waitForFunction(() => window.__osReady === true);
-  const seen = async () => [
-    await page2.evaluate(() => location.pathname),
-    await page2.title(),
-  ];
-  await page2.evaluate(() => document.querySelector('[data-open-prs]').click());
-  await page2.waitForSelector(
-    '.retro-terminal-window--active[data-retro-window-id="latest-prs"]',
-  );
-  const opened = await seen();
-  await page2.keyboard.press('Escape');
-  const closed = await seen();
   check(
-    `opening and closing latest PRs on ${path} keeps the title on the URL`,
-    JSON.stringify([opened, closed]) ===
-      JSON.stringify([
-        [path, servedTitles[path]],
-        [path, servedTitles[path]],
-      ]),
-    JSON.stringify([opened, closed]),
+    'deep link: show window server-rendered, active, with twoslash content',
+    await page2.evaluate(() => {
+      const win = document.querySelector(
+        '[data-retro-window-id="show:be-careful-with-javascript-default-parameters"]',
+      );
+      return (
+        win !== null &&
+        win.classList.contains('retro-terminal-window--active') &&
+        win.querySelector('.shiki') !== null
+      );
+    }),
   );
-}
+  check(
+    'copy buttons injected into article code blocks',
+    (await page2.locator('.code-block .copy-code-button').count()) > 0,
+  );
+  // A deep link starts with focus on <body>: the first scroll key has to reach
+  // the post, and the first Tab has to enter its window (not the links behind).
+  check(
+    'deep link: the post scrolls from the keyboard with nothing focused',
+    await (async () => {
+      await page2.keyboard.press('PageDown');
+      await page2.waitForTimeout(400);
+      return page2.evaluate(
+        () =>
+          document.querySelector(
+            '[data-retro-window-id^="show:"] .retro-terminal-show-scroll',
+          ).scrollTop > 0,
+      );
+    })(),
+  );
+  await page2.reload({ waitUntil: 'networkidle' });
+  await page2.waitForFunction(() => window.__osReady === true);
+  await page2.keyboard.press('Tab');
+  check(
+    'deep link: the first Tab enters the post window',
+    await page2.evaluate(
+      () =>
+        document.activeElement?.closest('[data-retro-window-id]')?.dataset
+          .retroWindowId === 'show:be-careful-with-javascript-default-parameters',
+    ),
+  );
+  // The manager keeps the tab title in sync with the focused window. On load
+  // that must not change the title the server sent, whatever the page.
+  const servedTitles = {};
+  for (const path of [
+    '/',
+    '/tags/react',
+    '/contributions',
+    '/contact',
+    '/disclaimer',
+    '/privacy-policy',
+    '/blog/graphql-enums-are-unsafe',
+  ]) {
+    const served = await page2.evaluate(async (url) => {
+      const html = await (await fetch(url)).text();
+      return new DOMParser().parseFromString(html, 'text/html').title;
+    }, `${BASE}${path}`);
+    await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+    await page2.waitForFunction(() => window.__osReady === true);
+    const title = await page2.title();
+    check(`${path} keeps its own tab title`, title === served, title);
+    servedTitles[path] = served;
+  }
+  // The latest-PRs window opens without changing the URL, so the title stays.
+  // Closing it focuses the window behind it, whose URL and title come back.
+  for (const path of ['/contributions', '/tags/react']) {
+    await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+    await page2.waitForFunction(() => window.__osReady === true);
+    const seen = async () => [
+      await page2.evaluate(() => location.pathname),
+      await page2.title(),
+    ];
+    await page2.evaluate(() => document.querySelector('[data-open-prs]').click());
+    await page2.waitForSelector(
+      '.retro-terminal-window--active[data-retro-window-id="latest-prs"]',
+    );
+    const opened = await seen();
+    await page2.keyboard.press('Escape');
+    const closed = await seen();
+    check(
+      `opening and closing latest PRs on ${path} keeps the title on the URL`,
+      JSON.stringify([opened, closed]) ===
+        JSON.stringify([
+          [path, servedTitles[path]],
+          [path, servedTitles[path]],
+        ]),
+      JSON.stringify([opened, closed]),
+    );
+  }
+
+  await page2.close();
+});
+
 // Tag pages and the 404 are windows like the homepage's archive: closing a
 // post opened from one, or going Back, returns to that page's own URL. One 404
 // looks like a post, another like a different origin.
@@ -1043,84 +1140,93 @@ for (const path of [
   '/blog/nope',
   '//nope/nope',
 ]) {
-  const opener = path.includes('nope') ? 'not-found' : 'term';
-  const seen = async () => {
-    await page2.waitForTimeout(400);
-    return page2.evaluate(() => [
-      location.pathname + location.search + location.hash,
-      document.title,
-      document.querySelector('.retro-terminal-window--active')?.dataset
-        .retroWindowId,
-    ]);
-  };
-  const openPost = async () => {
-    // Off the window under test, so that opening the post is the only change.
-    await page2.evaluate(() => {
-      const link = document.createElement('a');
-      link.href = '/blog/graphql-enums-are-unsafe';
-      document.querySelector('.retro-terminal-window--active').append(link);
-      link.click();
-      link.remove();
-    });
-    await page2.waitForSelector(
-      '.retro-terminal-window--active [data-window-content]',
+  section(`back to ${path}`, async ({ context }) => {
+    const page2 = await context.newPage();
+    page2.setDefaultTimeout(90_000);
+    const opener = path.includes('nope') ? 'not-found' : 'term';
+    const seen = async () => {
+      await page2.waitForTimeout(400);
+      return page2.evaluate(() => [
+        location.pathname + location.search + location.hash,
+        document.title,
+        document.querySelector('.retro-terminal-window--active')?.dataset
+          .retroWindowId,
+      ]);
+    };
+    const openPost = async () => {
+      // Off the window under test, so that opening the post is the only change.
+      await page2.evaluate(() => {
+        const link = document.createElement('a');
+        link.href = '/blog/graphql-enums-are-unsafe';
+        document.querySelector('.retro-terminal-window--active').append(link);
+        link.click();
+        link.remove();
+      });
+      await page2.waitForSelector(
+        '.retro-terminal-window--active [data-window-content]',
+      );
+    };
+    await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+    await page2.waitForFunction(() => window.__osReady === true);
+    await page2.evaluate(() => (window.__sameDocument = true));
+    const landed = await seen();
+    await openPost();
+    await page2.keyboard.press('Escape');
+    const closed = await seen();
+    await openPost();
+    await page2.goBack();
+    const back = await seen();
+    check(
+      `${path} gets its URL and title back when a post opened from it closes`,
+      landed[0] === path &&
+        landed[2] === opener &&
+        JSON.stringify(landed) === JSON.stringify(closed) &&
+        JSON.stringify(landed) === JSON.stringify(back) &&
+        (await page2.evaluate(() => window.__sameDocument === true)),
+      JSON.stringify({ landed, closed, back }),
     );
-  };
-  await page2.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
-  await page2.waitForFunction(() => window.__osReady === true);
-  await page2.evaluate(() => (window.__sameDocument = true));
-  const landed = await seen();
-  await openPost();
-  await page2.keyboard.press('Escape');
-  const closed = await seen();
-  await openPost();
-  await page2.goBack();
-  const back = await seen();
-  check(
-    `${path} gets its URL and title back when a post opened from it closes`,
-    landed[0] === path &&
-      landed[2] === opener &&
-      JSON.stringify(landed) === JSON.stringify(closed) &&
-      JSON.stringify(landed) === JSON.stringify(back) &&
-      (await page2.evaluate(() => window.__sameDocument === true)),
-    JSON.stringify({ landed, closed, back }),
-  );
+  });
 }
+
 // Closing the 404 window leaves the homepage. Back is the missing page again.
-await page2.goto(`${BASE}/blog/nope`, { waitUntil: 'networkidle' });
-await page2.waitForFunction(() => window.__osReady === true);
-await page2.evaluate(() =>
-  document.querySelector('[data-open-legal="disclaimer"]').click(),
-);
-await page2.waitForSelector('[data-retro-window-id="legal:disclaimer"]');
-await page2.keyboard.press('Escape');
-await page2.keyboard.press('Escape');
-const afterNotFound = await page2.evaluate(() => location.pathname);
-await page2.goBack({ waitUntil: 'commit' });
-const backToNotFound = await page2
-  .waitForFunction(
-    () =>
-      window.__osReady === true &&
-      document.querySelector(
-        '.retro-terminal-window--active[data-retro-window-id="not-found"]',
-      ) &&
-      location.pathname,
-    null,
-    { timeout: 5_000 },
-  )
-  .then(
-    (path) => path.jsonValue(),
-    () => 'no 404 window',
+section('back to a missing address', async ({ context }) => {
+  const page2 = await context.newPage();
+  page2.setDefaultTimeout(90_000);
+  await page2.goto(`${BASE}/blog/nope`, { waitUntil: 'networkidle' });
+  await page2.waitForFunction(() => window.__osReady === true);
+  await page2.evaluate(() =>
+    document.querySelector('[data-open-legal="disclaimer"]').click(),
   );
-check(
-  'Back to a missing address shows the 404 again after its window was closed',
-  afterNotFound === '/' && backToNotFound === '/blog/nope',
-  JSON.stringify({ afterNotFound, backToNotFound }),
-);
-await page2.close();
+  await page2.waitForSelector('[data-retro-window-id="legal:disclaimer"]');
+  await page2.keyboard.press('Escape');
+  await page2.keyboard.press('Escape');
+  const afterNotFound = await page2.evaluate(() => location.pathname);
+  await page2.goBack({ waitUntil: 'commit' });
+  const backToNotFound = await page2
+    .waitForFunction(
+      () =>
+        window.__osReady === true &&
+        document.querySelector(
+          '.retro-terminal-window--active[data-retro-window-id="not-found"]',
+        ) &&
+        location.pathname,
+      null,
+      { timeout: 5_000 },
+    )
+    .then(
+      (path) => path.jsonValue(),
+      () => 'no 404 window',
+    );
+  check(
+    'Back to a missing address shows the 404 again after its window was closed',
+    afterNotFound === '/' && backToNotFound === '/blog/nope',
+    JSON.stringify({ afterNotFound, backToNotFound }),
+  );
+  await page2.close();
+});
 
 // --- Tag pages list their own posts in the terminal, like in reader mode ---
-{
+section('tag pages', async ({ browser }) => {
   const tagContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
@@ -1206,11 +1312,11 @@ await page2.close();
     wrong.join(' / '),
   );
   await tagContext.close();
-}
+});
 
 // A link to a heading of another post opens that post at the heading, in a
 // window next to the current one.
-{
+section('heading links', async ({ context }) => {
   const from = '/blog/stop-using-yarn-classic';
   const post =
     '/blog/protecting-against-compromised-packages-with-minimum-release-age';
@@ -1343,14 +1449,8 @@ await page2.close();
       (await sourceWindow.count()) === 1,
   );
   await tab.close();
-}
-
-// --- Sandpack: mounts on deep-link AND in a terminal-opened window ---
-const sp = await context.newPage();
-sp.setDefaultTimeout(90_000);
-await sp.goto(`${BASE}/blog/dont-blindly-use-usetransition-everywhere`, {
-  waitUntil: 'networkidle',
 });
+
 /**
  * Scroll to each editor of a post and wait there until it is ready. They only
  * watch for the viewport once React runs, so scrolling past them could be too
@@ -1373,83 +1473,92 @@ const mountEditors = async (tab) => {
   return ready;
 };
 
-// The editors are lazy by design: SandpackReact gates the ~270KB CodeMirror
-// import on an IntersectionObserver so it stays out of the critical path.
-// All four sit below the fold, so none should have mounted on arrival.
-check(
-  'deep link: Sandpack defers the below-fold editors',
-  (await sp.locator('.sp-wrapper').count()) === 0,
-);
-check(
-  'deep link: every Sandpack editor mounts once scrolled to (React root)',
-  (await mountEditors(sp)) === 4,
-);
-// Sandpack adds its styles when it starts, after the ones of the site.
-const editorLayouts = {};
-for (const width of [700, 1400]) {
-  await sp.setViewportSize({ width, height: 900 });
-  editorLayouts[width] = await sp.evaluate(() => {
-    const [editor, preview] = ['.sp-editor', '.sp-preview'].map((selector) =>
-      document.querySelector(selector).getBoundingClientRect(),
-    );
-    return editor.top === preview.top && editor.right <= preview.left + 1;
+// --- Sandpack: mounts on deep-link AND in a terminal-opened window ---
+section('Sandpack', async ({ context }) => {
+  const sp = await context.newPage();
+  sp.setDefaultTimeout(90_000);
+  await sp.goto(`${BASE}/blog/dont-blindly-use-usetransition-everywhere`, {
+    waitUntil: 'networkidle',
   });
-}
-check(
-  'a Sandpack editor and its preview are side by side from 700 px',
-  Object.values(editorLayouts).every(Boolean),
-  JSON.stringify(editorLayouts),
-);
-await sp.goto(`${BASE}/`, { waitUntil: 'networkidle' });
-await sp.waitForFunction(() => window.__osReady === true);
-const spDevTools = await context.newCDPSession(sp);
-// Opening it must not load the page again, which would close every other window
-// and flicker. A second time, the scripts that start the editors already ran.
-for (const time of ['first', 'second']) {
-  await sp.evaluate(() => {
-    window.__samePage = true;
-    document
-      .querySelector(
-        '[data-log-slug="dont-blindly-use-usetransition-everywhere"]',
-      )
-      .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-  });
-  await sp
-    .locator('[data-retro-window-id^="show:"] astro-island')
-    .first()
-    .waitFor({ state: 'attached' });
-  // Same lazy contract inside a terminal-opened window, where the scroll
-  // container is the window body rather than the document.
-  const ready = await mountEditors(sp);
-  const samePage = await sp.evaluate(() => window.__samePage === true);
+
+  // The editors are lazy by design: SandpackReact gates the ~270KB CodeMirror
+  // import on an IntersectionObserver so it stays out of the critical path.
+  // All four sit below the fold, so none should have mounted on arrival.
   check(
-    `terminal-opened window: Sandpack editors mount without a page load, the ${time} time`,
-    ready === 4 && samePage,
-    JSON.stringify({ ready, samePage }),
+    'deep link: Sandpack defers the below-fold editors',
+    (await sp.locator('.sp-wrapper').count()) === 0,
   );
-  const editorsLeft = await sp.evaluate(() => {
-    const win = document.querySelector('[data-retro-window-id^="show:"]');
-    window.__closed = new WeakRef(win);
-    win.querySelector('.retro-terminal-close').click();
-    return win.querySelectorAll('.cm-editor').length;
-  });
-  // Without the event that close() sends, the islands keep the window in memory.
-  let inMemory = true;
-  for (let i = 0; i < 20 && inMemory; i++) {
-    await sp.waitForTimeout(250);
-    await spDevTools.send('HeapProfiler.collectGarbage');
-    inMemory = await sp.evaluate(() => window.__closed.deref() !== undefined);
+  check(
+    'deep link: every Sandpack editor mounts once scrolled to (React root)',
+    (await mountEditors(sp)) === 4,
+  );
+  // Sandpack adds its styles when it starts, after the ones of the site.
+  const editorLayouts = {};
+  for (const width of [700, 1400]) {
+    await sp.setViewportSize({ width, height: 900 });
+    editorLayouts[width] = await sp.evaluate(() => {
+      const [editor, preview] = ['.sp-editor', '.sp-preview'].map((selector) =>
+        document.querySelector(selector).getBoundingClientRect(),
+      );
+      return editor.top === preview.top && editor.right <= preview.left + 1;
+    });
   }
   check(
-    `closing that window unmounts its editors and frees it, the ${time} time`,
-    ready === 4 && editorsLeft === 0 && !inMemory,
-    JSON.stringify({ editorsLeft, inMemory }),
+    'a Sandpack editor and its preview are side by side from 700 px',
+    Object.values(editorLayouts).every(Boolean),
+    JSON.stringify(editorLayouts),
   );
-}
-await sp.close();
+  await sp.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await sp.waitForFunction(() => window.__osReady === true);
+  const spDevTools = await context.newCDPSession(sp);
+  // Opening it must not load the page again, which would close every other window
+  // and flicker. A second time, the scripts that start the editors already ran.
+  for (const time of ['first', 'second']) {
+    await sp.evaluate(() => {
+      window.__samePage = true;
+      document
+        .querySelector(
+          '[data-log-slug="dont-blindly-use-usetransition-everywhere"]',
+        )
+        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    await sp
+      .locator('[data-retro-window-id^="show:"] astro-island')
+      .first()
+      .waitFor({ state: 'attached' });
+    // Same lazy contract inside a terminal-opened window, where the scroll
+    // container is the window body rather than the document.
+    const ready = await mountEditors(sp);
+    const samePage = await sp.evaluate(() => window.__samePage === true);
+    check(
+      `terminal-opened window: Sandpack editors mount without a page load, the ${time} time`,
+      ready === 4 && samePage,
+      JSON.stringify({ ready, samePage }),
+    );
+    const editorsLeft = await sp.evaluate(() => {
+      const win = document.querySelector('[data-retro-window-id^="show:"]');
+      window.__closed = new WeakRef(win);
+      win.querySelector('.retro-terminal-close').click();
+      return win.querySelectorAll('.cm-editor').length;
+    });
+    // Without the event that close() sends, the islands keep the window in memory.
+    let inMemory = true;
+    for (let i = 0; i < 20 && inMemory; i++) {
+      await sp.waitForTimeout(250);
+      await spDevTools.send('HeapProfiler.collectGarbage');
+      inMemory = await sp.evaluate(() => window.__closed.deref() !== undefined);
+    }
+    check(
+      `closing that window unmounts its editors and frees it, the ${time} time`,
+      ready === 4 && editorsLeft === 0 && !inMemory,
+      JSON.stringify({ editorsLeft, inMemory }),
+    );
+  }
+  await sp.close();
+});
 
 // --- Comments: every open post has its own ---
-{
+section('comments', async ({ browser }) => {
   const commentsContext = await browser.newContext({
     viewport: { width: 1600, height: 960 },
   });
@@ -1537,15 +1646,15 @@ await sp.close();
     );
   }
   await commentsContext.close();
-}
+});
 
 // --- Reader mode: its own small pages, which the worker serves ---
-const readerContext = await browser.newContext({
-  viewport: { width: 1400, height: 900 },
-});
-await readerContext.addCookies([READER_COOKIE]);
-await readerContext.grantPermissions(['clipboard-read', 'clipboard-write']);
-{
+section('reader mode', async ({ browser }) => {
+  const readerContext = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  await readerContext.addCookies([READER_COOKIE]);
+  await readerContext.grantPermissions(['clipboard-read', 'clipboard-write']);
   const reader = await readerContext.newPage();
   const requests = [];
   reader.on('request', (request) => requests.push(request));
@@ -1604,9 +1713,9 @@ await readerContext.grantPermissions(['clipboard-read', 'clipboard-write']);
     await reader
       .locator(`[id="${id}"]`)
       .evaluate((el) => {
-        const { top } = el.getBoundingClientRect();
-        return scrollY > 0 && top >= 0 && top < innerHeight;
-      }),
+      const { top } = el.getBoundingClientRect();
+      return scrollY > 0 && top >= 0 && top < innerHeight;
+    }),
     id,
   );
 
@@ -1693,12 +1802,19 @@ await readerContext.grantPermissions(['clipboard-read', 'clipboard-write']);
     tables.join(),
   );
   await reader.close();
-}
+  await readerContext.close();
+});
 
 // --- Every page has a version in reader mode, at the same address ---
 const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
-{
-  const sitemap = await (await page.request.get(`${BASE}/sitemap-0.xml`)).text();
+section('every page in reader mode', async ({ browser, context }) => {
+  const readerContext = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  await readerContext.addCookies([READER_COOKIE]);
+  const sitemap = await (
+    await context.request.get(`${BASE}/sitemap-0.xml`)
+  ).text();
   const paths = [
     // Not in the sitemap, because search engines don't index them.
     '/disclaimer',
@@ -1712,7 +1828,7 @@ const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
   for (const path of paths) {
     const canonical = `<link rel="canonical" href="https://charpeni.com${path}">`;
     const html = [];
-    for (const { request } of [page, readerContext]) {
+    for (const { request } of [context, readerContext]) {
       const response = await request.get(`${BASE}${path}`, { maxRedirects: 0 });
       html.push(response.status() === 200 ? await response.text() : '');
     }
@@ -1738,10 +1854,11 @@ const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
     new Set(paths).size === paths.length &&
       !paths.some((path) => path.startsWith('/reader')),
   );
-}
+  await readerContext.close();
+});
 
 // --- The switch between the modes works without JavaScript, both ways ---
-{
+section('switch without JavaScript', async ({ browser }) => {
   const path = '/blog/graphql-enums-are-unsafe?from=feed';
   const plainContext = await browser.newContext({ javaScriptEnabled: false });
   const plain = await plainContext.newPage();
@@ -1779,10 +1896,10 @@ const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
     from404.join(' → '),
   );
   await plainContext.close();
-}
+});
 
 // --- Going back after a switch: a page from memory is not in the old mode ---
-{
+section('back after a switch', async ({ browser }) => {
   const seen = {};
   for (const start of ['terminal', 'reader']) {
     const backContext = await browser.newContext();
@@ -1826,12 +1943,12 @@ const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
       }),
     JSON.stringify(seen),
   );
-}
+});
 
 // --- Switching to reader mode keeps the place in a post ---
 // Runs in the page.
 const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
-{
+section('place in reader mode', async ({ browser }) => {
   const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
   const distances = {};
   const tabStops = {};
@@ -1910,27 +2027,28 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
     ),
     JSON.stringify(tabStops),
   );
-}
-{
-  const path =
-    '/blog/protecting-against-compromised-packages-with-minimum-release-age';
-  const openHalfway = async (hash = '') => {
-    const leaveContext = await browser.newContext({
-      viewport: { width: 1400, height: 900 },
-    });
-    const tab = await leaveContext.newPage();
-    await tab.goto(`${BASE}${path}${hash}`);
-    await tab.waitForFunction(() => window.__osReady === true);
-    await tab.$eval('.retro-terminal-show-scroll', (el) => {
-      el.scrollTop = el.scrollHeight / 2;
-    });
-    return tab;
-  };
-  // Before the page has loaded: following a link to a heading, leaving for
-  // another page, and scrolling.
+});
+
+const longPost =
+  '/blog/protecting-against-compromised-packages-with-minimum-release-age';
+const openHalfway = async (browser, hash = '') => {
+  const leaveContext = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  const tab = await leaveContext.newPage();
+  await tab.goto(`${BASE}${longPost}${hash}`);
+  await tab.waitForFunction(() => window.__osReady === true);
+  await tab.$eval('.retro-terminal-show-scroll', (el) => {
+    el.scrollTop = el.scrollHeight / 2;
+  });
+  return tab;
+};
+// Before the page has loaded: following a link to a heading, leaving for
+// another page, and scrolling.
+section('leaving the place while it loads', async ({ browser }) => {
   const early = {};
   for (const next of ['heading', 'page', 'wheel']) {
-    const tab = await openHalfway();
+    const tab = await openHalfway(browser);
     let release;
     const held = new Promise((resolve) => {
       release = resolve;
@@ -1994,11 +2112,13 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
       early.wheel === 'auto',
     JSON.stringify(early),
   );
+});
 
-  // The same before the script that goes to the place has arrived.
+// The same before the script that goes to the place has arrived.
+section('leaving the place before the script', async ({ browser }) => {
   const moved = {};
   for (const next of ['wheel', 'contents']) {
-    const tab = await openHalfway();
+    const tab = await openHalfway(browser);
     let release;
     const held = new Promise((resolve) => {
       release = resolve;
@@ -2037,14 +2157,16 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
     ),
     JSON.stringify(moved),
   );
+});
 
-  // An empty response cancels the switch, like the Stop button. The place it
-  // stored is no longer the right one.
+// An empty response cancels the switch, like the Stop button. The place it
+// stored is no longer the right one.
+section('cancelled switch to reader mode', async ({ browser }) => {
   const landings = {};
   for (const next of ['a later visit', 'a switch from the title']) {
-    const cancelled = await openHalfway('#npm');
+    const cancelled = await openHalfway(browser, '#npm');
     await cancelled.route(
-      `**${path}`,
+      `**${longPost}`,
       (route) => route.fulfill({ status: 204 }),
       { times: 1 },
     );
@@ -2055,7 +2177,7 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
         !document.querySelector('footer.site') && location.hash === '#npm',
     );
     if (next === 'a later visit') {
-      await cancelled.goto(`${BASE}${path}?from=bookmark`);
+      await cancelled.goto(`${BASE}${longPost}?from=bookmark`);
     } else {
       await cancelled.$eval('.retro-terminal-show-scroll', (el) => {
         el.scrollTop = 0;
@@ -2072,78 +2194,84 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
     Object.values(landings).every((state) => String(state) === '0,auto'),
     JSON.stringify(landings),
   );
-}
+});
 
 // --- Reader mode: text has a contrast of 4.5:1 or more (WCAG AA) ---
 // axe doesn't judge gradient text, nor the colors of links on hover.
-const contrastIssues = [];
 for (const colorScheme of ['light', 'dark']) {
-  const contrastContext = await browser.newContext({ colorScheme });
-  await contrastContext.addCookies([READER_COOKIE]);
-  const contrastPage = await contrastContext.newPage();
-  // Each page, with the content it is here for.
-  for (const [path, ...contents] of [
-    ['/', 'main h2', 'main time'],
-    ['/tags/react', 'main h1', 'main time'],
-    ['/contributions', 'main h2'],
-    ['/contact', 'main h1'],
-    ['/definitely-not-a-page', 'main h1'],
-    [
-      '/blog/protecting-against-compromised-packages-with-minimum-release-age',
-      '.callout a',
-      '.callout code',
-    ],
-    [
-      '/blog/apollo-client-hidden-gems-interface-based-type-policies',
-      '.callout a',
-      'a code',
-    ],
-    [
-      '/blog/adopting-fragment-masking-one-component-at-a-time',
-      'th',
-      '.twoslash-error-line',
-    ],
-    ['/blog/bun-code-coverage-gap', 'pre:not(.shiki)'],
-    [
-      '/blog/ai-turned-every-engineer-into-a-tech-lead-most-dont-know-it-yet',
-      'figcaption',
-    ],
-    [
-      '/blog/the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
-      '.lockfile-vis',
-    ],
-  ]) {
-    await contrastPage.goto(`${BASE}${path}`);
-    for (const content of ['footer.site', ...contents]) {
-      const shown = contrastPage.locator(content).filter({ visible: true });
-      if ((await shown.count()) === 0) {
-        contrastIssues.push(`${path}: no ${content} in reader mode`);
+  section(`contrast in ${colorScheme} mode`, async ({ browser }) => {
+    const contrastIssues = [];
+    const contrastContext = await browser.newContext({ colorScheme });
+    await contrastContext.addCookies([READER_COOKIE]);
+    const contrastPage = await contrastContext.newPage();
+    // Each page, with the content it is here for.
+    for (const [path, ...contents] of [
+      ['/', 'main h2', 'main time'],
+      ['/tags/react', 'main h1', 'main time'],
+      ['/contributions', 'main h2'],
+      ['/contact', 'main h1'],
+      ['/definitely-not-a-page', 'main h1'],
+      [
+        '/blog/protecting-against-compromised-packages-with-minimum-release-age',
+        '.callout a',
+        '.callout code',
+      ],
+      [
+        '/blog/apollo-client-hidden-gems-interface-based-type-policies',
+        '.callout a',
+        'a code',
+      ],
+      [
+        '/blog/adopting-fragment-masking-one-component-at-a-time',
+        'th',
+        '.twoslash-error-line',
+      ],
+      ['/blog/bun-code-coverage-gap', 'pre:not(.shiki)'],
+      [
+        '/blog/ai-turned-every-engineer-into-a-tech-lead-most-dont-know-it-yet',
+        'figcaption',
+      ],
+      [
+        '/blog/the-bun-lockfile-gap-when-ci-passes-with-the-old-version',
+        '.lockfile-vis',
+      ],
+    ]) {
+      await contrastPage.goto(`${BASE}${path}`);
+      for (const content of ['footer.site', ...contents]) {
+        const shown = contrastPage.locator(content).filter({ visible: true });
+        if ((await shown.count()) === 0) {
+          contrastIssues.push(`${path}: no ${content} in reader mode`);
+        }
       }
-    }
-    await contrastPage.evaluate(axe.source);
-    const texts = await contrastPage.evaluate(async () => {
-      const { violations } = await window.axe.run({
-        runOnly: ['color-contrast'],
+      await contrastPage.evaluate(axe.source);
+      const texts = await contrastPage.evaluate(async () => {
+        const { violations } = await window.axe.run({
+          runOnly: ['color-contrast'],
+        });
+        return violations.flatMap(({ nodes }) =>
+          nodes.map(({ any: [{ data }], html }) => {
+            const colors = `${data.fgColor} on ${data.bgColor}`;
+            return `${data.contrastRatio} ${colors} ${html.slice(0, 60)}`;
+          }),
+        );
       });
-      return violations.flatMap(({ nodes }) =>
-        nodes.map(({ any: [{ data }], html }) => {
-          const colors = `${data.fgColor} on ${data.bgColor}`;
-          return `${data.contrastRatio} ${colors} ${html.slice(0, 60)}`;
-        }),
-      );
-    });
-    contrastIssues.push(...texts.map((text) => `${colorScheme} ${path}: ${text}`));
-  }
-  await contrastContext.close();
+      contrastIssues.push(...texts.map((text) => `${path}: ${text}`));
+    }
+    await contrastContext.close();
+    check(
+      `reader mode: text is readable on its background, in ${colorScheme} mode`,
+      contrastIssues.length === 0,
+      [`${contrastIssues.length} issues`, ...contrastIssues.slice(0, 5)].join('\n        '),
+    );
+  });
 }
-check(
-  'reader mode: text is readable on its background, in light and dark mode',
-  contrastIssues.length === 0,
-  [`${contrastIssues.length} issues`, ...contrastIssues.slice(0, 5)].join('\n        '),
-);
 
 // --- Diagrams: each branch has its color, in both modes ---
-{
+section('diagrams', async ({ browser, context }) => {
+  const readerContext = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  await readerContext.addCookies([READER_COOKIE]);
   const colors = {};
   for (const [mode, from] of Object.entries({ terminal: context, reader: readerContext })) {
     const diagram = await from.newPage();
@@ -2167,112 +2295,148 @@ check(
     ),
     JSON.stringify(colors),
   );
-}
+  await readerContext.close();
+});
 
 // --- Images in posts: the space they get has the shape of the file ---
-// They load when the reader gets near them. In any other shape, the text below
-// jumps at that moment, or the terminal mode squashes the image. The requests
-// stay open, because a failed image shows its alt text instead.
-const imagePage = await context.newPage();
-await imagePage.route(/\/(?:static\/images|_opt)\//, () => {});
-const wrongShapes = [];
-for (const slug of slugs) {
-  const source = readFileSync(
-    new URL(`../posts/${slug}.mdx`, import.meta.url),
-    'utf8',
-  );
-  if (!source.includes('<Image')) continue;
-  for (const mode of ['terminal', 'reader']) {
-    await context.addCookies([
-      { ...READER_COOKIE, value: mode === 'reader' ? '0' : '1' },
-    ]);
-    await imagePage.goto(`${BASE}/blog/${slug}`, {
-      waitUntil: 'domcontentloaded',
-    });
-    const boxes = await imagePage.evaluate(() =>
-      Array.from(
-        document.querySelectorAll('.prose img[src^="/static/"]'),
-        (img) => {
-          // Not getBoundingClientRect(): the window is still scaling up.
-          const { width, height } = getComputedStyle(img);
-          return {
-            src: img.getAttribute('src'),
-            width: Number.parseFloat(width),
-            height: Number.parseFloat(height),
-          };
-        },
-      ),
+section('images', async ({ context }) => {
+  // They load when the reader gets near them. In any other shape, the text below
+  // jumps at that moment, or the terminal mode squashes the image. The requests
+  // stay open, because a failed image shows its alt text instead.
+  const imagePage = await context.newPage();
+  await imagePage.route(/\/(?:static\/images|_opt)\//, () => {});
+  const wrongShapes = [];
+  for (const slug of slugs) {
+    const source = readFileSync(
+      new URL(`../posts/${slug}.mdx`, import.meta.url),
+      'utf8',
     );
-    if (boxes.length === 0) wrongShapes.push(`${slug}: no images`);
-    for (const { src, width, height } of boxes) {
-      const file = imageSize(
-        readFileSync(new URL(`../public${src}`, import.meta.url)),
+    if (!source.includes('<Image')) continue;
+    for (const mode of ['terminal', 'reader']) {
+      await context.addCookies([
+        { ...READER_COOKIE, value: mode === 'reader' ? '0' : '1' },
+      ]);
+      await imagePage.goto(`${BASE}/blog/${slug}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      const boxes = await imagePage.evaluate(() =>
+        Array.from(
+          document.querySelectorAll('.prose img[src^="/static/"]'),
+          (img) => {
+            // Not getBoundingClientRect(): the window is still scaling up.
+            const { width, height } = getComputedStyle(img);
+            return {
+              src: img.getAttribute('src'),
+              width: Number.parseFloat(width),
+              height: Number.parseFloat(height),
+            };
+          },
+        ),
       );
-      const expected = (width * file.height) / file.width;
-      if (width === 0 || Math.abs(height - expected) >= 1) {
-        wrongShapes.push(
-          `${src} in ${mode} mode: ${Math.round(width)}x${Math.round(height)}, file is ${file.width}x${file.height}`,
+      if (boxes.length === 0) wrongShapes.push(`${slug}: no images`);
+      for (const { src, width, height } of boxes) {
+        const file = imageSize(
+          readFileSync(new URL(`../public${src}`, import.meta.url)),
         );
-      }
-    }
-  }
-}
-check(
-  'every image in a post gets a space with the shape of its file',
-  wrongShapes.length === 0,
-  wrongShapes.join('; '),
-);
-await imagePage.close();
-await context.clearCookies({ name: 'retro-os' });
-
-// --- Animated images in posts: every file the browser can pick is animated ---
-// A resized copy with only the first frame turns a recording into a picture.
-// Banners count too, and so does the page that fills a window of the terminal.
-const animatedImages = new Set();
-const lostAnimations = [];
-for (const slug of slugs) {
-  const source = readFileSync(
-    new URL(`../posts/${slug}.mdx`, import.meta.url),
-    'utf8',
-  );
-  // The banner, `src` attributes and Markdown images, but not links to a file.
-  const shown = source.matchAll(
-    /(?:^image:|\bsrc=|!\[[^\]]*\]\()[\s{'"`]*(\/static\/images\/[^\s'"`)}>?]+\.(?:png|gif|webp))/gm,
-  );
-  for (const image of new Set(Array.from(shown, (match) => match[1]))) {
-    const file = readFileSync(new URL(`../public${image}`, import.meta.url));
-    if (!(await isAnimatedImage(file))) continue;
-    animatedImages.add(image);
-    for (const path of [`/blog/${slug}`, `/blog/${slug}/content`]) {
-      const html = await (await fetch(`${BASE}${path}`)).text();
-      const tags = (html.match(/<img[^>]*>/g) ?? []).filter(
-        (tag) => tag.match(/ src="([^"?]*)/)?.[1] === image,
-      );
-      if (tags.length === 0) lostAnimations.push(`${image} is not on ${path}`);
-      const offered = tags.flatMap((tag) =>
-        (tag.match(/ srcset="([^"]*)"/)?.[1] ?? '')
-          .split(',')
-          .map((candidate) => candidate.trim().split(' ')[0])
-          .filter(Boolean),
-      );
-      for (const url of new Set([image, ...offered])) {
-        const served = await fetch(`${BASE}${url}`);
-        const body = Buffer.from(await served.arrayBuffer());
-        if (!served.ok || !(await isAnimatedImage(body))) {
-          lostAnimations.push(`${url} on ${path}`);
+        const expected = (width * file.height) / file.width;
+        if (width === 0 || Math.abs(height - expected) >= 1) {
+          wrongShapes.push(
+            `${src} in ${mode} mode: ${Math.round(width)}x${Math.round(height)}, file is ${file.width}x${file.height}`,
+          );
         }
       }
     }
   }
-}
-check(
-  'animated images in posts stay animated',
-  animatedImages.size > 0 && lostAnimations.length === 0,
-  [`${animatedImages.size} animated`, ...lostAnimations].join('; '),
-);
+  check(
+    'every image in a post gets a space with the shape of its file',
+    wrongShapes.length === 0,
+    wrongShapes.join('; '),
+  );
+  await imagePage.close();
+});
+
+// --- The figure of "The Bun Dependabot Gap" stays in view when its tab changes ---
+// Its toggle is two visually hidden radios inside the terminal window's
+// scroller. Clicking a tab focuses its radio, and the browser scrolls that radio
+// into view: if the radio's containing block is the window instead of the tab,
+// that scrolls the overflow-hidden window itself and the figure jumps out of
+// sight, so the click seems to do nothing.
+section('lockfile figure', async ({ context }) => {
+  const tab = await context.newPage();
+  await tab.setViewportSize({ width: 1440, height: 1000 });
+  await tab.goto(
+    `${BASE}/blog/the-bun-dependabot-gap-dependabot-alerts-dont-see-bun-lock`,
+    { waitUntil: 'networkidle' },
+  );
+  const figure = tab.locator('.lockfile-vis');
+  await figure.scrollIntoViewIfNeeded();
+  const before = await figure.boundingBox();
+  await figure.getByText('what Bun installs').click();
+  const isPicked = await figure.locator('input[value="bun-lock"]').isChecked();
+  const after = await figure.boundingBox();
+  const showsRows = await figure
+    .locator('.lv-row[data-kind="transitive"] .lv-name', { hasText: 'uuid' })
+    .waitFor({ state: 'visible', timeout: 5_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    'picking bun.lock reveals the transitive rows and keeps the figure in view',
+    isPicked && showsRows && Math.round(after.y) === Math.round(before.y),
+    JSON.stringify({ isPicked, showsRows, before: before.y, after: after.y }),
+  );
+});
+
+// --- Animated images in posts: every file the browser can pick is animated ---
+// A resized copy with only the first frame turns a recording into a picture.
+// Banners count too, and so does the page that fills a window of the terminal.
+section('animated images', async ({ context: { request } }) => {
+  const animatedImages = new Set();
+  const lostAnimations = [];
+  for (const slug of slugs) {
+    const source = readFileSync(
+      new URL(`../posts/${slug}.mdx`, import.meta.url),
+      'utf8',
+    );
+    // The banner, `src` attributes and Markdown images, but not links to a file.
+    const shown = source.matchAll(
+      /(?:^image:|\bsrc=|!\[[^\]]*\]\()[\s{'"`]*(\/static\/images\/[^\s'"`)}>?]+\.(?:png|gif|webp))/gm,
+    );
+    for (const image of new Set(Array.from(shown, (match) => match[1]))) {
+      const file = readFileSync(new URL(`../public${image}`, import.meta.url));
+      if (!(await isAnimatedImage(file))) continue;
+      animatedImages.add(image);
+      for (const path of [`/blog/${slug}`, `/blog/${slug}/content`]) {
+        const html = await (await request.get(`${BASE}${path}`)).text();
+        const tags = (html.match(/<img[^>]*>/g) ?? []).filter(
+          (tag) => tag.match(/ src="([^"?]*)/)?.[1] === image,
+        );
+        if (tags.length === 0) lostAnimations.push(`${image} is not on ${path}`);
+        const offered = tags.flatMap((tag) =>
+          (tag.match(/ srcset="([^"]*)"/)?.[1] ?? '')
+            .split(',')
+            .map((candidate) => candidate.trim().split(' ')[0])
+            .filter(Boolean),
+        );
+        for (const url of new Set([image, ...offered])) {
+          const served = await request.get(`${BASE}${url}`);
+          if (!served.ok() || !(await isAnimatedImage(await served.body()))) {
+            lostAnimations.push(`${url} on ${path}`);
+          }
+        }
+      }
+    }
+  }
+  check(
+    'animated images in posts stay animated',
+    animatedImages.size > 0 && lostAnimations.length === 0,
+    [`${animatedImages.size} animated`, ...lostAnimations].join('; '),
+  );
+});
 
 // --- Printing: the focused window as a document, not a picture of the desktop ---
-{
+section('printing', async ({ context }) => {
   const print = await context.newPage();
   const pagesOf = async (options) => {
     const pdf = (await print.pdf(options)).toString('latin1');
@@ -2329,10 +2493,10 @@ check(
     );
   }
   await print.close();
-}
+});
 
 // --- Live code editors in the phone layout: the preview is below the code ---
-{
+section('phone editors', async ({ browser }) => {
   const wrong = [];
   for (const [width, height] of [
     [390, 844],
@@ -2370,10 +2534,10 @@ check(
     wrong.length === 0,
     wrong.join(', '),
   );
-}
+});
 
 // --- The footer of the phone layout, which shows when no window is open ---
-{
+section('phone footer', async ({ browser }) => {
   const uneven = [];
   for (const [width, height, rows] of [
     [360, 740, 2],
@@ -2417,10 +2581,10 @@ check(
     uneven.length === 0,
     uneven.join(', '),
   );
-}
+});
 
 // --- The Copy button of the phone layout ---
-{
+section('phone copy', async ({ context }) => {
   const phone = await context.newPage();
   await phone.setViewportSize({ width: 390, height: 844 });
   await phone.goto(`${BASE}/blog/graphql-enums-are-unsafe`, {
@@ -2464,10 +2628,10 @@ check(
     seen.join(' → '),
   );
   await phone.close();
-}
+});
 
 // --- The Reader button of the phone layout ---
-{
+section('phone reader button', async ({ browser, context }) => {
   const slug = 'graphql-enums-are-unsafe';
   const toReader = {};
   let cutOff;
@@ -2502,14 +2666,14 @@ check(
       await phoneContext.clearCookies();
       await phone.goto(`${BASE}/blog/testing-typescript-types-part-2`);
       cutOff = await phone.$$eval('.retro-terminal-prose :is(p, li)', (blocks) =>
-        blocks
-          .filter((block) => {
-            // The box of a block ends at the screen, its text may not.
-            const text = document.createRange();
-            text.selectNodeContents(block);
+          blocks
+            .filter((block) => {
+              // The box of a block ends at the screen, its text may not.
+              const text = document.createRange();
+              text.selectNodeContents(block);
             return [...text.getClientRects()].some(({ right }) => right > innerWidth);
-          })
-          .map((block) => block.textContent.trim().slice(0, 60)),
+            })
+            .map((block) => block.textContent.trim().slice(0, 60)),
       );
     }
     await phoneContext.close();
@@ -2528,26 +2692,28 @@ check(
     cutOff.length === 0,
     cutOff.join(', '),
   );
-}
+});
 
 // --- Legacy ?retro=1 clears reader cookie ---
-const legacyContext = await browser.newContext();
-await legacyContext.addCookies([READER_COOKIE]);
-const legacy = await legacyContext.newPage();
-await legacy.goto(`${BASE}/tags/react?retro=1&from=feed`);
-check(
-  'legacy ?retro=1 restores terminal mode and strips the param',
-  !(await legacy.evaluate(isReaderPage)) &&
-    legacy.url() === `${BASE}/tags/react?from=feed` &&
-    (await legacyContext.cookies()).some(
-      (c) => c.name === 'retro-os' && c.value === '1',
-    ),
-  legacy.url(),
-);
-await legacyContext.close();
+section('legacy URL', async ({ browser }) => {
+  const legacyContext = await browser.newContext();
+  await legacyContext.addCookies([READER_COOKIE]);
+  const legacy = await legacyContext.newPage();
+  await legacy.goto(`${BASE}/tags/react?retro=1&from=feed`);
+  check(
+    'legacy ?retro=1 restores terminal mode and strips the param',
+    !(await legacy.evaluate(isReaderPage)) &&
+      legacy.url() === `${BASE}/tags/react?from=feed` &&
+      (await legacyContext.cookies()).some(
+        (c) => c.name === 'retro-os' && c.value === '1',
+      ),
+    legacy.url(),
+  );
+  await legacyContext.close();
+});
 
 // --- Spaces before links: the build removes a line break before a tag ---
-{
+section('spaces before links', async ({ context: { request } }) => {
   const glued = [];
   for (const path of [
     '/',
@@ -2558,7 +2724,10 @@ await legacyContext.close();
     '/nope',
   ]) {
     for (const cookie of ['retro-os=1', 'retro-os=0']) {
-      const html = await (await fetch(`${BASE}${path}`, { headers: { cookie } })).text();
+      const response = await request.get(`${BASE}${path}`, {
+        headers: { cookie },
+      });
+      const html = await response.text();
       for (const [match] of html.matchAll(/[\p{L}\p{N}.,:!?]+<a\b[^>]*>[^\s<][^<]*/gu)) {
         glued.push(`${path}: ${match.replace(/<[^>]*>/, '|')}`);
       }
@@ -2569,431 +2738,435 @@ await legacyContext.close();
     glued.length === 0,
     glued.join(', '),
   );
-}
+});
 
 // --- Root favicon: clients that never read the HTML ask for /favicon.ico ---
-const favicon = await page.request.get(`${BASE}/favicon.ico`);
-check(
-  '/favicon.ico resolves to the icon (not the 404 page)',
-  favicon.status() === 200 &&
-    (favicon.headers()['content-type'] ?? '').startsWith('image/'),
-);
+section('HTTP', async ({ context }) => {
+  const page = await context.newPage();
+  page.setDefaultTimeout(90_000);
+  const favicon = await page.request.get(`${BASE}/favicon.ico`);
+  check(
+    '/favicon.ico resolves to the icon (not the 404 page)',
+    favicon.status() === 200 &&
+      (favicon.headers()['content-type'] ?? '').startsWith('image/'),
+  );
 
-// --- AI-indexing surface ---
-const mdPost = '/blog/graphql-enums-are-unsafe';
-const md = await page.request.get(`${BASE}${mdPost}.md`);
-const mdLegacy = await page.request.get(`${BASE}/api${mdPost}.md`);
-check(
-  'markdown endpoints live at both namespaces with identical bytes',
-  md.status() === 200 &&
-    mdLegacy.status() === 200 &&
-    (await md.text()) === (await mdLegacy.text()),
-);
-// llms.txt follows the llmstxt.org shape: every post is reachable through
-// Markdown links (its canonical page and its .md source), not bare URLs.
-{
-  const text = await (await page.request.get(`${BASE}/llms.txt`)).text();
-  const count = (pattern) => (text.match(pattern) ?? []).length;
-  const posts = count(/^### /gm);
+  // --- AI-indexing surface ---
+  const mdPost = '/blog/graphql-enums-are-unsafe';
+  const md = await page.request.get(`${BASE}${mdPost}.md`);
+  const mdLegacy = await page.request.get(`${BASE}/api${mdPost}.md`);
   check(
-    'llms.txt links every post as Markdown: canonical page and .md source',
-    posts > 0 &&
-      count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s.]+\): canonical URL$/gm) ===
-        posts &&
-      count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s]+\.md\): Markdown URL$/gm) ===
-        posts,
+    'markdown endpoints live at both namespaces with identical bytes',
+    md.status() === 200 &&
+      mdLegacy.status() === 200 &&
+      (await md.text()) === (await mdLegacy.text()),
   );
-}
-// The sitemap dates a page as the page itself does. Never with the time of the
-// build: search engines ignore a date that changes without the page.
-{
-  const get = async (path) =>
-    (await page.request.get(`${BASE}${path}`)).text();
-  const actual = Object.fromEntries(
-    [
-      ...(await get('/sitemap-0.xml')).matchAll(
-        /<loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?/g,
-      ),
-    ].map(([, loc, date]) => [decodeURI(new URL(loc).pathname), date]),
-  );
-  const posts = [];
-  for (const path of Object.keys(actual)) {
-    if (!path.startsWith('/blog/')) continue;
-    const html = await get(path);
-    posts.push({
-      path,
-      date: html.match(/"dateModified":"([^"]+)"/)?.[1],
-      tags: Array.from(
-        html.matchAll(/<meta property="article:tag" content="([^"]+)"/g),
-        ([, tag]) => tag,
-      ),
-    });
+  // llms.txt follows the llmstxt.org shape: every post is reachable through
+  // Markdown links (its canonical page and its .md source), not bare URLs.
+  {
+    const text = await (await page.request.get(`${BASE}/llms.txt`)).text();
+    const count = (pattern) => (text.match(pattern) ?? []).length;
+    const posts = count(/^### /gm);
+    check(
+      'llms.txt links every post as Markdown: canonical page and .md source',
+      posts > 0 &&
+        count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s.]+\): canonical URL$/gm) ===
+          posts &&
+        count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s]+\.md\): Markdown URL$/gm) ===
+          posts,
+    );
   }
-  const refreshed = (await get('/contributions')).match(
-    /refreshed (\d{4}-\d{2}-\d{2})/i,
-  )?.[1];
-  const expected = { '/contributions': `${refreshed}T00:00:00.000Z` };
-  // Oldest first, so that the newest post sets the date of the lists it is in.
-  posts.sort((a, b) => (a.date < b.date ? -1 : 1));
-  for (const { path, date, tags } of posts) {
-    for (const dated of [path, '/', ...tags.map((tag) => `/tags/${tag}`)]) {
-      expected[dated] = date;
+  // The sitemap dates a page as the page itself does. Never with the time of the
+  // build: search engines ignore a date that changes without the page.
+  {
+    const get = async (path) =>
+      (await page.request.get(`${BASE}${path}`)).text();
+    const actual = Object.fromEntries(
+      [
+        ...(await get('/sitemap-0.xml')).matchAll(
+          /<loc>([^<]+)<\/loc>(?:<lastmod>([^<]+)<\/lastmod>)?/g,
+        ),
+      ].map(([, loc, date]) => [decodeURI(new URL(loc).pathname), date]),
+    );
+    const posts = [];
+    for (const path of Object.keys(actual)) {
+      if (!path.startsWith('/blog/')) continue;
+      const html = await get(path);
+      posts.push({
+        path,
+        date: html.match(/"dateModified":"([^"]+)"/)?.[1],
+        tags: Array.from(
+          html.matchAll(/<meta property="article:tag" content="([^"]+)"/g),
+          ([, tag]) => tag,
+        ),
+      });
     }
+    const refreshed = (await get('/contributions')).match(
+      /refreshed (\d{4}-\d{2}-\d{2})/i,
+    )?.[1];
+    const expected = { '/contributions': `${refreshed}T00:00:00.000Z` };
+    // Oldest first, so that the newest post sets the date of the lists it is in.
+    posts.sort((a, b) => (a.date < b.date ? -1 : 1));
+    for (const { path, date, tags } of posts) {
+      for (const dated of [path, '/', ...tags.map((tag) => `/tags/${tag}`)]) {
+        expected[dated] = date;
+      }
+    }
+    const wrong = Object.keys({ ...actual, ...expected }).filter(
+      (path) => actual[path] !== expected[path],
+    );
+    check(
+      'the sitemap dates every page from its content',
+      posts.length === POST_COUNT && '/contact' in actual && wrong.length === 0,
+      wrong
+        .map((path) => `${path}: ${actual[path]}, not ${expected[path]}`)
+        .join('; '),
+    );
   }
-  const wrong = Object.keys({ ...actual, ...expected }).filter(
-    (path) => actual[path] !== expected[path],
-  );
+  const llms = await page.request.get(`${BASE}/llms.txt`);
+  const llmsFull = await page.request.get(`${BASE}/llms-full.txt`);
+  const rss = await page.request.get(`${BASE}/blog/rss.xml`);
   check(
-    'the sitemap dates every page from its content',
-    posts.length === POST_COUNT && '/contact' in actual && wrong.length === 0,
-    wrong
-      .map((path) => `${path}: ${actual[path]}, not ${expected[path]}`)
-      .join('; '),
+    `llms.txt (${POST_COUNT} posts), llms-full.txt, and RSS served`,
+    llms.status() === 200 &&
+      ((await llms.text()).match(/^### /gm) ?? []).length === POST_COUNT &&
+      llmsFull.status() === 200 &&
+      rss.status() === 200 &&
+      (await rss.text()).includes('<rss version="2.0"'),
   );
-}
-const llms = await page.request.get(`${BASE}/llms.txt`);
-const llmsFull = await page.request.get(`${BASE}/llms-full.txt`);
-const rss = await page.request.get(`${BASE}/blog/rss.xml`);
-check(
-  `llms.txt (${POST_COUNT} posts), llms-full.txt, and RSS served`,
-  llms.status() === 200 &&
-    ((await llms.text()).match(/^### /gm) ?? []).length === POST_COUNT &&
-    llmsFull.status() === 200 &&
-    rss.status() === 200 &&
-    (await rss.text()).includes('<rss version="2.0"'),
-);
-// The format keeps H2 sections for lists of links, so guidance comes before.
-const [llmsGuidance] = (await llms.text()).split(/^## /m);
-check(
-  'llms.txt tells agents when and how to use the site, before its sections',
-  ['When to use this site', 'How to fetch', 'Citing', 'License'].every(
-    (topic) => new RegExp(`^- \\*\\*${topic}\\*\\*: \\S`, 'm').test(llmsGuidance),
-  ),
-);
-const indexMd = await page.request.get(`${BASE}/index.md`);
-const indexMdSlugs = Array.from(
-  (await indexMd.text()).matchAll(
-    /^- \[.+\]\(https?:\/\/[^/]+\/blog\/([^)\s.]+)\)/gm,
-  ),
-  ([, slug]) => slug,
-);
-check(
-  '/index.md lists every post once',
-  indexMd.status() === 200 &&
-    indexMdSlugs.toSorted().join() === slugs.toSorted().join(),
-  `${indexMdSlugs.length} of ${POST_COUNT}`,
-);
-const contact = await page.request.get(`${BASE}/contact`);
-const contactPage = await page.evaluate((html) => {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const main = doc.querySelector('[role="main"]');
-  return {
-    textLength: main?.textContent.replaceAll(/\s+/g, ' ').trim().length,
-    email: main?.querySelector('a[href="mailto:blog@nicolascharpentier.com"]')
-      ?.textContent,
-    types: Array.from(
-      doc.querySelectorAll('script[type="application/ld+json"]'),
-      (script) => JSON.parse(script.textContent)['@type'],
+  // The format keeps H2 sections for lists of links, so guidance comes before.
+  const [llmsGuidance] = (await llms.text()).split(/^## /m);
+  check(
+    'llms.txt tells agents when and how to use the site, before its sections',
+    ['When to use this site', 'How to fetch', 'Citing', 'License'].every(
+      (topic) => new RegExp(`^- \\*\\*${topic}\\*\\*: \\S`, 'm').test(llmsGuidance),
     ),
-  };
-}, await contact.text());
-check(
-  '/contact is served with its text, its email link and ContactPage JSON-LD',
-  contact.status() === 200 &&
-    contactPage.textLength > 500 &&
-    contactPage.email === 'blog@nicolascharpentier.com' &&
-    contactPage.types.includes('ContactPage'),
-  JSON.stringify(contactPage),
-);
+  );
+  const indexMd = await page.request.get(`${BASE}/index.md`);
+  const indexMdSlugs = Array.from(
+    (await indexMd.text()).matchAll(
+      /^- \[.+\]\(https?:\/\/[^/]+\/blog\/([^)\s.]+)\)/gm,
+    ),
+    ([, slug]) => slug,
+  );
+  check(
+    '/index.md lists every post once',
+    indexMd.status() === 200 &&
+      indexMdSlugs.toSorted().join() === slugs.toSorted().join(),
+    `${indexMdSlugs.length} of ${POST_COUNT}`,
+  );
+  const contact = await page.request.get(`${BASE}/contact`);
+  const contactPage = await page.evaluate((html) => {
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const main = doc.querySelector('[role="main"]');
+      return {
+        textLength: main?.textContent.replaceAll(/\s+/g, ' ').trim().length,
+      email: main?.querySelector('a[href="mailto:blog@nicolascharpentier.com"]')
+        ?.textContent,
+        types: Array.from(
+          doc.querySelectorAll('script[type="application/ld+json"]'),
+          (script) => JSON.parse(script.textContent)['@type'],
+        ),
+      };
+  }, await contact.text());
+  check(
+    '/contact is served with its text, its email link and ContactPage JSON-LD',
+    contact.status() === 200 &&
+      contactPage.textLength > 500 &&
+      contactPage.email === 'blog@nicolascharpentier.com' &&
+      contactPage.types.includes('ContactPage'),
+    JSON.stringify(contactPage),
+  );
 
-// --- Accept: text/markdown content negotiation (src/worker.ts) ---
-// Needs the worker in front of the pages: `pnpm preview` or a deployment, not
-// `astro dev`. Never skipped, or losing the worker would go unnoticed.
-const negotiate = async (
-  path,
-  accept,
-  { method = 'GET', headers, form } = {},
-) => {
-  const response = await page.request.fetch(`${BASE}${path}`, {
-    method,
-    form,
-    headers: { accept, ...headers },
-    maxRedirects: 0,
-  });
-  const header = (name) => response.headers()[name] ?? '';
-  const type = header('content-type').split(';')[0];
-  // A cache could give one client the format of another without it.
-  const variesBy = (name) =>
-    header('vary')
-      .split(',')
-      .some((varied) => varied.trim().toLowerCase() === name);
-  const varies = variesBy('accept');
-  return {
-    result: `${response.status()} ${type}`,
-    negotiated: `${response.status()} ${type}${varies ? '' : ', no Vary: Accept'}`,
-    varies,
-    variesByCookie: variesBy('cookie'),
-    cacheControl: header('cache-control'),
-    cookie: header('set-cookie').split(';')[0],
-    redirect: header('location') && new URL(header('location'), response.url()).href,
-    // The site's headers, from public/_headers.
-    secure: header('content-security-policy').includes("default-src 'self'"),
-    etag: header('etag'),
-    body: await response.text(),
+  // --- Accept: text/markdown content negotiation (src/worker.ts) ---
+  // Needs the worker in front of the pages: `pnpm preview` or a deployment, not
+  // `astro dev`. Never skipped, or losing the worker would go unnoticed.
+  const negotiate = async (
+    path,
+    accept,
+    { method = 'GET', headers, form } = {},
+  ) => {
+    const response = await page.request.fetch(`${BASE}${path}`, {
+      method,
+      form,
+      headers: { accept, ...headers },
+      maxRedirects: 0,
+    });
+    const header = (name) => response.headers()[name] ?? '';
+    const type = header('content-type').split(';')[0];
+    // A cache could give one client the format of another without it.
+    const variesBy = (name) =>
+      header('vary')
+        .split(',')
+        .some((varied) => varied.trim().toLowerCase() === name);
+    const varies = variesBy('accept');
+    return {
+      result: `${response.status()} ${type}`,
+      negotiated: `${response.status()} ${type}${varies ? '' : ', no Vary: Accept'}`,
+      varies,
+      variesByCookie: variesBy('cookie'),
+      cacheControl: header('cache-control'),
+      cookie: header('set-cookie').split(';')[0],
+      redirect: header('location') && new URL(header('location'), response.url()).href,
+      // The site's headers, from public/_headers.
+      secure: header('content-security-policy').includes("default-src 'self'"),
+      etag: header('etag'),
+      body: await response.text(),
+    };
   };
-};
-const homeMd = await negotiate('/', 'text/markdown');
-check(
-  'the homepage serves /index.md to a client that prefers Markdown',
-  homeMd.negotiated === '200 text/markdown' &&
-    homeMd.body === (await indexMd.text()),
-  homeMd.negotiated,
-);
-const browserAccept =
-  'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
-const postMd = await negotiate(mdPost, 'text/markdown');
-check(
-  'a post serves its .md file to a client that prefers Markdown',
-  postMd.negotiated === '200 text/markdown' && postMd.body === (await md.text()),
-  postMd.negotiated,
-);
-const postHtml = await negotiate(mdPost, browserAccept);
-check(
-  'a browser gets HTML, with its security headers',
-  postHtml.negotiated === '200 text/html' && postHtml.secure,
-  postHtml.negotiated,
-);
-// With */*, because Cloudflare adds its analytics to what a browser asks for,
-// and then the page has no ETag.
-const firstVisit = await negotiate(mdPost, '*/*');
-const revisit = await negotiate(mdPost, '*/*', {
-  headers: { 'if-none-match': firstVisit.etag },
-});
-check(
-  'a client that has the page already gets a 304',
-  firstVisit.negotiated === '200 text/html' &&
-    revisit.result.startsWith('304 ') &&
-    revisit.varies &&
-    revisit.body === '',
-  revisit.negotiated,
-);
-const weightedMd = await negotiate(
-  mdPost,
-  'text/html;q=0.2, text/markdown;q=0.9',
-);
-const weightedHtml = await negotiate(
-  mdPost,
-  'text/markdown;q=0.1, text/html',
-);
-check(
-  'q-values decide in both directions',
-  weightedMd.negotiated === '200 text/markdown' &&
-    weightedHtml.negotiated === '200 text/html',
-  `${weightedMd.negotiated}; ${weightedHtml.negotiated}`,
-);
-const notAcceptable = await negotiate(mdPost, 'application/json');
-check(
-  'a client that accepts neither format gets a 406',
-  notAcceptable.negotiated === '406 text/plain' && notAcceptable.secure,
-  notAcceptable.negotiated,
-);
-const missingMd = await negotiate('/definitely-not-a-page', 'text/markdown');
-check(
-  'an unknown path answers in Markdown, with links to recover',
-  missingMd.negotiated === '404 text/markdown' &&
-    missingMd.secure &&
-    /\]\(https?:[^)\s]+\/llms\.txt\)/.test(missingMd.body),
-  missingMd.negotiated,
-);
-const missingHtml = [];
-for (const path of ['/nope', '/blog/nope', '/blog/nope.md', '/blog/nope/content']) {
-  const { negotiated, secure, body } = await negotiate(path, browserAccept);
-  if (
-    negotiated !== '404 text/html' ||
-    !secure ||
-    !body.includes('data-retro-window-id="not-found"') ||
-    // Where to look next, also for AI agents.
-    !['/llms.txt', '/sitemap-index.xml'].every((link) =>
-      body.includes(`href="${link}"`),
-    )
-  ) {
-    missingHtml.push(`${path}: ${negotiated}, ${body.length} bytes`);
-  }
-}
-check(
-  'a browser gets the 404 page at every unknown path',
-  missingHtml.length === 0,
-  missingHtml.join('; '),
-);
-const directMd = await negotiate(`${mdPost}.md`, 'text/html');
-check(
-  'a .md URL is Markdown whatever the client accepts',
-  directMd.result === '200 text/markdown' &&
-    directMd.body === (await md.text()),
-  directMd.result,
-);
-// Going through the worker must not hide the redirects of the asset layer.
-const wrongRedirects = [];
-for (const [path, status, target] of [
-  [`${mdPost}/`, 307, mdPost],
-  [`${mdPost}.html`, 307, mdPost],
-  [
-    '/blog/enforce-best-practices-incrementally',
-    301,
-    '/blog/enforce-best-practices-incrementally-with-betterer',
-  ],
-]) {
-  for (const accept of [browserAccept, 'text/markdown', 'application/json']) {
-    const { result, redirect } = await negotiate(path, accept);
+  const homeMd = await negotiate('/', 'text/markdown');
+  check(
+    'the homepage serves /index.md to a client that prefers Markdown',
+    homeMd.negotiated === '200 text/markdown' &&
+      homeMd.body === (await indexMd.text()),
+    homeMd.negotiated,
+  );
+  const browserAccept =
+    'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8';
+  const postMd = await negotiate(mdPost, 'text/markdown');
+  check(
+    'a post serves its .md file to a client that prefers Markdown',
+    postMd.negotiated === '200 text/markdown' && postMd.body === (await md.text()),
+    postMd.negotiated,
+  );
+  const postHtml = await negotiate(mdPost, browserAccept);
+  check(
+    'a browser gets HTML, with its security headers',
+    postHtml.negotiated === '200 text/html' && postHtml.secure,
+    postHtml.negotiated,
+  );
+  // With */*, because Cloudflare adds its analytics to what a browser asks for,
+  // and then the page has no ETag.
+  const firstVisit = await negotiate(mdPost, '*/*');
+  const revisit = await negotiate(mdPost, '*/*', {
+    headers: { 'if-none-match': firstVisit.etag },
+  });
+  check(
+    'a client that has the page already gets a 304',
+    firstVisit.negotiated === '200 text/html' &&
+      revisit.result.startsWith('304 ') &&
+      revisit.varies &&
+      revisit.body === '',
+    revisit.negotiated,
+  );
+  const weightedMd = await negotiate(
+    mdPost,
+    'text/html;q=0.2, text/markdown;q=0.9',
+  );
+  const weightedHtml = await negotiate(
+    mdPost,
+    'text/markdown;q=0.1, text/html',
+  );
+  check(
+    'q-values decide in both directions',
+    weightedMd.negotiated === '200 text/markdown' &&
+      weightedHtml.negotiated === '200 text/html',
+    `${weightedMd.negotiated}; ${weightedHtml.negotiated}`,
+  );
+  const notAcceptable = await negotiate(mdPost, 'application/json');
+  check(
+    'a client that accepts neither format gets a 406',
+    notAcceptable.negotiated === '406 text/plain' && notAcceptable.secure,
+    notAcceptable.negotiated,
+  );
+  const missingMd = await negotiate('/definitely-not-a-page', 'text/markdown');
+  check(
+    'an unknown path answers in Markdown, with links to recover',
+    missingMd.negotiated === '404 text/markdown' &&
+      missingMd.secure &&
+      /\]\(https?:[^)\s]+\/llms\.txt\)/.test(missingMd.body),
+    missingMd.negotiated,
+  );
+  const missingHtml = [];
+  for (const path of ['/nope', '/blog/nope', '/blog/nope.md', '/blog/nope/content']) {
+    const { negotiated, secure, body } = await negotiate(path, browserAccept);
     if (
-      !result.startsWith(`${status} `) ||
-      redirect !== new URL(target, BASE).href
+      negotiated !== '404 text/html' ||
+      !secure ||
+      !body.includes('data-retro-window-id="not-found"') ||
+      // Where to look next, also for AI agents.
+      !['/llms.txt', '/sitemap-index.xml'].every((link) =>
+        body.includes(`href="${link}"`),
+      )
     ) {
-      wrongRedirects.push(`${path} (${accept}): ${result} ${redirect}`);
-    }
-  }
-}
-check(
-  'renamed posts and other forms of a post URL redirect, whatever is accepted',
-  wrongRedirects.length === 0,
-  wrongRedirects.join('; '),
-);
-const headMd = await negotiate(mdPost, 'text/markdown', {
-  method: 'HEAD',
-});
-check(
-  'HEAD answers like GET, without a body',
-  headMd.negotiated === '200 text/markdown' && headMd.body === '',
-  headMd.negotiated,
-);
-const writes = [];
-for (const [path, status] of [
-  [mdPost, 405],
-  ['/blog/enforce-best-practices-incrementally', 301],
-  ['/blog/nope', 404],
-]) {
-  for (const accept of [browserAccept, 'text/markdown']) {
-    const { result } = await negotiate(path, accept, { method: 'POST' });
-    if (!result.startsWith(`${status} `)) writes.push(`${path}: ${result}`);
-  }
-}
-check(
-  'a POST gets the answer of the asset layer, whatever is accepted',
-  writes.length === 0,
-  writes.join('; '),
-);
-// Reader mode has the same address as the terminal, but its own page there.
-{
-  const ask = (path, accept = browserAccept, headers = {}) =>
-    negotiate(path, accept, {
-      headers: { cookie: 'theme=dark; retro-os=0', ...headers },
-    });
-  const wrong = [];
-  for (const [path, accept, result, isReader] of [
-    [mdPost, browserAccept, '200 text/html', true],
-    ['/', '*/*', '200 text/html', true],
-    ['/definitely-not-a-page', browserAccept, '404 text/html', true],
-    // The page behind that one.
-    ['/not-found', browserAccept, '404 text/html', true],
-    ['/not-foundindex-html', browserAccept, '404 text/html', true],
-    ['/missing.html', browserAccept, '404 text/html', true],
-    [mdPost, 'text/markdown', '200 text/markdown', false],
-    [`${mdPost}.md`, browserAccept, '200 text/markdown', false],
-    [`${mdPost}/content`, browserAccept, '200 text/html', false],
-    ['/partials/legal-contact', browserAccept, '200 text/html', false],
-    ['/blog/rss.xml', browserAccept, '200 application/xml', false],
-  ]) {
-    const got = await ask(path, accept);
-    if (got.result !== result || got.body.includes(READER_FOOTER) !== isReader) {
-      wrong.push(`${path} (${accept}): ${got.result}`);
+      missingHtml.push(`${path}: ${negotiated}, ${body.length} bytes`);
     }
   }
   check(
-    'the reader cookie changes the pages, and nothing else',
-    wrong.length === 0,
-    wrong.join('; '),
+    'a browser gets the 404 page at every unknown path',
+    missingHtml.length === 0,
+    missingHtml.join('; '),
   );
-
-  const readerPost = await ask(mdPost, '*/*');
-  const readerRevisit = await ask(mdPost, '*/*', {
-    'if-none-match': readerPost.etag,
-  });
-  const toReader = await ask(mdPost, '*/*', {
-    'if-none-match': firstVisit.etag,
-  });
-  const toTerminal = await negotiate(mdPost, '*/*', {
-    headers: { 'if-none-match': readerPost.etag },
-  });
+  const directMd = await negotiate(`${mdPost}.md`, 'text/html');
   check(
-    'a cache never gives a visitor the page of the other mode',
-    [firstVisit, revisit, readerPost, readerRevisit].every(
-      ({ variesByCookie }) => variesByCookie,
-    ) &&
-      readerPost.cacheControl.startsWith('private') &&
-      readerPost.secure &&
-      readerRevisit.result.startsWith('304 ') &&
-      toReader.body === readerPost.body &&
-      toTerminal.body === firstVisit.body,
-    `${readerPost.cacheControl}; ${readerRevisit.result}; ${toReader.result}; ${toTerminal.result}`,
+    'a .md URL is Markdown whatever the client accepts',
+    directMd.result === '200 text/markdown' &&
+      directMd.body === (await md.text()),
+    directMd.result,
   );
-
-  const switches = [];
-  for (const [path, options, expected] of [
-    [mdPost, { form: { mode: 'reader' } }, '303 retro-os=0'],
-    ['/contact', { form: { mode: 'terminal' } }, '303 retro-os=1'],
-    ['/?retro=1', {}, '303 retro-os=1'],
-    // Not a mode, or not a page.
-    [mdPost, { form: { mode: 'other' } }, '405'],
-    ['/blog/rss.xml', { form: { mode: 'reader' } }, '405'],
-    [`${mdPost}/content`, { form: { mode: 'reader' } }, '405'],
-    ['/blog/rss.xml?retro=1', {}, '200'],
-    ['/blog/rss%2exml?retro=1', {}, '307'],
-    [`${mdPost}/content/?retro=1`, {}, '307'],
-    [`${mdPost}//content?retro=1`, {}, '307'],
-    [`${mdPost}?retro=1`, { form: { other: '' } }, '405'],
+  // Going through the worker must not hide the redirects of the asset layer.
+  const wrongRedirects = [];
+  for (const [path, status, target] of [
+    [`${mdPost}/`, 307, mdPost],
+    [`${mdPost}.html`, 307, mdPost],
+    [
+      '/blog/enforce-best-practices-incrementally',
+      301,
+      '/blog/enforce-best-practices-incrementally-with-betterer',
+    ],
   ]) {
-    const { result, cookie } = await negotiate(path, browserAccept, {
-      method: options.form ? 'POST' : 'GET',
-      ...options,
-    });
-    const actual = `${result.split(' ')[0]} ${cookie}`.trim();
-    if (actual !== expected) switches.push(`${path}: ${actual}`);
-  }
-  check(
-    'only the pages can switch the mode',
-    switches.length === 0,
-    switches.join('; '),
-  );
-
-  const inner = [];
-  for (const [path, target] of [
-    ['/reader', '/'],
-    ['/reader/', '/'],
-    [`/reader${mdPost}?from=feed`, `${mdPost}?from=feed`],
-    ['/reader//example.com', '//example.com'],
-  ]) {
-    for (const { result, redirect } of [
-      await negotiate(path, browserAccept),
-      await ask(path),
-    ]) {
-      if (!result.startsWith('308 ') || redirect !== `${BASE}${target}`) {
-        inner.push(`${path}: ${result} ${redirect}`);
+    for (const accept of [browserAccept, 'text/markdown', 'application/json']) {
+      const { result, redirect } = await negotiate(path, accept);
+      if (
+        !result.startsWith(`${status} `) ||
+        redirect !== new URL(target, BASE).href
+      ) {
+        wrongRedirects.push(`${path} (${accept}): ${result} ${redirect}`);
       }
     }
   }
   check(
-    'the files of reader mode redirect to the address of the page',
-    inner.length === 0,
-    inner.join('; '),
+    'renamed posts and other forms of a post URL redirect, whatever is accepted',
+    wrongRedirects.length === 0,
+    wrongRedirects.join('; '),
   );
-}
-const prs = await negotiate('/api/latestPrs', 'text/markdown');
-check(
-  // 502 is its documented answer when the feed is down.
-  '/api/latestPrs is always JSON',
-  /^(200|502) application\/json$/.test(prs.result),
-  prs.result,
-);
+  const headMd = await negotiate(mdPost, 'text/markdown', {
+    method: 'HEAD',
+  });
+  check(
+    'HEAD answers like GET, without a body',
+    headMd.negotiated === '200 text/markdown' && headMd.body === '',
+    headMd.negotiated,
+  );
+  const writes = [];
+  for (const [path, status] of [
+    [mdPost, 405],
+    ['/blog/enforce-best-practices-incrementally', 301],
+    ['/blog/nope', 404],
+  ]) {
+    for (const accept of [browserAccept, 'text/markdown']) {
+      const { result } = await negotiate(path, accept, { method: 'POST' });
+      if (!result.startsWith(`${status} `)) writes.push(`${path}: ${result}`);
+    }
+  }
+  check(
+    'a POST gets the answer of the asset layer, whatever is accepted',
+    writes.length === 0,
+    writes.join('; '),
+  );
+  // Reader mode has the same address as the terminal, but its own page there.
+  {
+    const ask = (path, accept = browserAccept, headers = {}) =>
+      negotiate(path, accept, {
+        headers: { cookie: 'theme=dark; retro-os=0', ...headers },
+      });
+    const wrong = [];
+    for (const [path, accept, result, isReader] of [
+      [mdPost, browserAccept, '200 text/html', true],
+      ['/', '*/*', '200 text/html', true],
+      ['/definitely-not-a-page', browserAccept, '404 text/html', true],
+      // The page behind that one.
+      ['/not-found', browserAccept, '404 text/html', true],
+      ['/not-foundindex-html', browserAccept, '404 text/html', true],
+      ['/missing.html', browserAccept, '404 text/html', true],
+      [mdPost, 'text/markdown', '200 text/markdown', false],
+      [`${mdPost}.md`, browserAccept, '200 text/markdown', false],
+      [`${mdPost}/content`, browserAccept, '200 text/html', false],
+      ['/partials/legal-contact', browserAccept, '200 text/html', false],
+      ['/blog/rss.xml', browserAccept, '200 application/xml', false],
+    ]) {
+      const got = await ask(path, accept);
+      if (got.result !== result || got.body.includes(READER_FOOTER) !== isReader) {
+        wrong.push(`${path} (${accept}): ${got.result}`);
+      }
+    }
+    check(
+      'the reader cookie changes the pages, and nothing else',
+      wrong.length === 0,
+      wrong.join('; '),
+    );
+
+    const readerPost = await ask(mdPost, '*/*');
+    const readerRevisit = await ask(mdPost, '*/*', {
+      'if-none-match': readerPost.etag,
+    });
+    const toReader = await ask(mdPost, '*/*', {
+      'if-none-match': firstVisit.etag,
+    });
+    const toTerminal = await negotiate(mdPost, '*/*', {
+      headers: { 'if-none-match': readerPost.etag },
+    });
+    check(
+      'a cache never gives a visitor the page of the other mode',
+      [firstVisit, revisit, readerPost, readerRevisit].every(
+        ({ variesByCookie }) => variesByCookie,
+      ) &&
+        readerPost.cacheControl.startsWith('private') &&
+        readerPost.secure &&
+        readerRevisit.result.startsWith('304 ') &&
+        toReader.body === readerPost.body &&
+        toTerminal.body === firstVisit.body,
+      `${readerPost.cacheControl}; ${readerRevisit.result}; ${toReader.result}; ${toTerminal.result}`,
+    );
+
+    const switches = [];
+    for (const [path, options, expected] of [
+      [mdPost, { form: { mode: 'reader' } }, '303 retro-os=0'],
+      ['/contact', { form: { mode: 'terminal' } }, '303 retro-os=1'],
+      ['/?retro=1', {}, '303 retro-os=1'],
+      // Not a mode, or not a page.
+      [mdPost, { form: { mode: 'other' } }, '405'],
+      ['/blog/rss.xml', { form: { mode: 'reader' } }, '405'],
+      [`${mdPost}/content`, { form: { mode: 'reader' } }, '405'],
+      ['/blog/rss.xml?retro=1', {}, '200'],
+      ['/blog/rss%2exml?retro=1', {}, '307'],
+      [`${mdPost}/content/?retro=1`, {}, '307'],
+      [`${mdPost}//content?retro=1`, {}, '307'],
+      [`${mdPost}?retro=1`, { form: { other: '' } }, '405'],
+    ]) {
+      const { result, cookie } = await negotiate(path, browserAccept, {
+        method: options.form ? 'POST' : 'GET',
+        ...options,
+      });
+      const actual = `${result.split(' ')[0]} ${cookie}`.trim();
+      if (actual !== expected) switches.push(`${path}: ${actual}`);
+    }
+    check(
+      'only the pages can switch the mode',
+      switches.length === 0,
+      switches.join('; '),
+    );
+
+    const inner = [];
+    for (const [path, target] of [
+      ['/reader', '/'],
+      ['/reader/', '/'],
+      [`/reader${mdPost}?from=feed`, `${mdPost}?from=feed`],
+      ['/reader//example.com', '//example.com'],
+    ]) {
+      for (const { result, redirect } of [
+        await negotiate(path, browserAccept),
+        await ask(path),
+      ]) {
+        if (!result.startsWith('308 ') || redirect !== `${BASE}${target}`) {
+          inner.push(`${path}: ${result} ${redirect}`);
+        }
+      }
+    }
+    check(
+      'the files of reader mode redirect to the address of the page',
+      inner.length === 0,
+      inner.join('; '),
+    );
+  }
+  const prs = await negotiate('/api/latestPrs', 'text/markdown');
+  check(
+    // 502 is its documented answer when the feed is down.
+    '/api/latestPrs is always JSON',
+    /^(200|502) application\/json$/.test(prs.result),
+    prs.result,
+  );
+});
 
 /** The desktop layout, with the whole archive reachable by scrolling. */
 const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
@@ -3002,7 +3175,7 @@ const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
 // --- Short desktop viewport (devtools docked at the bottom, small window) ---
 // The manager and the CSS must agree on which layout applies: windows on the
 // desktop, the phone layout only for a coarse pointer.
-{
+section('short viewport', async ({ context }) => {
   const short = await context.newPage();
   await short.setViewportSize({ width: 1280, height: 420 });
   const layout = () =>
@@ -3016,9 +3189,9 @@ const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
       const all = [...win.querySelectorAll('[data-log-index]')];
       const visible = all.filter(
         (row) => {
-          const { y, height } = row.getBoundingClientRect();
-          const clip = scroller.getBoundingClientRect();
-          return y >= clip.top - 1 && y + height <= clip.bottom + 1;
+        const { y, height } = row.getBoundingClientRect();
+        const clip = scroller.getBoundingClientRect();
+        return y >= clip.top - 1 && y + height <= clip.bottom + 1;
         },
       );
       return {
@@ -3054,11 +3227,11 @@ const isUsableDesktop = ({ position, placedByScript, inside, rows, lastRow }) =>
     JSON.stringify([phone, back]),
   );
   await short.close();
-}
+});
 
 // --- Windows give up space when the browser shrinks, and get it back ---
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-{
+section('browser resize', async ({ context }) => {
   const tab = await context.newPage();
   /** Geometry of every window, by kind: term, show, legal. */
   const frames = () =>
@@ -3163,39 +3336,41 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     JSON.stringify({ dragged, nudged, squeezed, back }),
   );
   await tab.close();
-}
+});
 
 // --- Archive-agent intro (fresh context: no seen key) ---
-const introContext = await browser.newContext({
-  viewport: { width: 1400, height: 900 },
+section('intro', async ({ browser }) => {
+  const introContext = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  const intro = await introContext.newPage();
+  intro.setDefaultTimeout(90_000);
+  await intro.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+  await intro.waitForFunction(() => window.__osReady === true);
+  const introPlaying = await intro.evaluate(
+    () => !!document.querySelector('.retro-terminal-content--loading'),
+  );
+  await intro.keyboard.press('Enter');
+  await intro.waitForTimeout(400);
+  check(
+    'archive-agent intro plays in a fresh browser; Enter skips without opening',
+    introPlaying &&
+      (await intro.evaluate(
+        (expectedRows) =>
+          !document.querySelector('.retro-terminal-content--loading') &&
+          !document.querySelector('[data-retro-window-id^="show:"]') &&
+          document.querySelectorAll('.retro-terminal-row').length ===
+            expectedRows &&
+          localStorage.getItem('retro-terminal-agent-intro-seen:v1') === '1',
+        POST_COUNT,
+      )),
+  );
+  await introContext.close();
 });
-const intro = await introContext.newPage();
-intro.setDefaultTimeout(90_000);
-await intro.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-await intro.waitForFunction(() => window.__osReady === true);
-const introPlaying = await intro.evaluate(
-  () => !!document.querySelector('.retro-terminal-content--loading'),
-);
-await intro.keyboard.press('Enter');
-await intro.waitForTimeout(400);
-check(
-  'archive-agent intro plays in a fresh browser; Enter skips without opening',
-  introPlaying &&
-    (await intro.evaluate(
-      (expectedRows) =>
-        !document.querySelector('.retro-terminal-content--loading') &&
-        !document.querySelector('[data-retro-window-id^="show:"]') &&
-        document.querySelectorAll('.retro-terminal-row').length ===
-          expectedRows &&
-        localStorage.getItem('retro-terminal-agent-intro-seen:v1') === '1',
-      POST_COUNT,
-    )),
-);
-await introContext.close();
 
 // It holds back the list of posts, so it has to be short. Behind another window
 // nobody sees it, so there it waits for the first visit to the archive.
-{
+section('intro length', async ({ browser }) => {
   const played = {};
   for (const path of ['/', '/blog/graphql-enums-are-unsafe', '/contact']) {
     const freshContext = await browser.newContext({
@@ -3232,138 +3407,205 @@ await introContext.close();
       played['/contact'] === false,
     JSON.stringify(played),
   );
-}
+});
 
 // --- Desktop wallpaper: paints and geometry across size + density ---
-// `viewport: null` leaves the density alone, and the override is cleared
-// between steps: Chromium only reports the first density override.
-const wallpaperContext = await browser.newContext({ viewport: null });
-await wallpaperContext.addInitScript(() => {
-  window.__paints = [];
-  const { putImageData } = CanvasRenderingContext2D.prototype;
-  CanvasRenderingContext2D.prototype.putImageData = function (...args) {
-    window.__paints.push(`${this.canvas.width}x${this.canvas.height}`);
-    return putImageData.apply(this, args);
-  };
-});
-const wallpaper = await wallpaperContext.newPage();
-wallpaper.setDefaultTimeout(90_000);
-const cdp = await wallpaperContext.newCDPSession(wallpaper);
-const wallpaperState = async () => {
-  await wallpaper.waitForTimeout(400);
-  return wallpaper.evaluate(() => {
-    const canvas = document.querySelector('.retro-terminal-wallpaper');
-    const box = canvas.getBoundingClientRect();
-    const desktop = canvas.parentElement.getBoundingClientRect();
-    const cells = [box.width / canvas.width, box.height / canvas.height];
-    const paints = window.__paints;
+section('wallpaper', async ({ browser }) => {
+  // `viewport: null` leaves the density alone, and the override is cleared
+  // between steps: Chromium only reports the first density override.
+  const wallpaperContext = await browser.newContext({ viewport: null });
+  await wallpaperContext.addInitScript(() => {
     window.__paints = [];
-    return {
-      paints,
-      fits:
-        box.width >= desktop.width &&
-        box.height >= desktop.height &&
-        cells.every((cell) => {
-          const devicePx = cell * devicePixelRatio;
-          return Math.abs(devicePx - Math.round(devicePx)) < 0.05;
-        }),
+    const { putImageData } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.putImageData = function (...args) {
+      window.__paints.push(`${this.canvas.width}x${this.canvas.height}`);
+      return putImageData.apply(this, args);
     };
   });
-};
-await wallpaper.goto(`${BASE}/`, { waitUntil: 'networkidle' });
-const wallpaperRuns = [['load', await wallpaperState()]];
-check(
-  // The sun is on the right, so any ink in the left half is mountains.
-  'wallpaper: visible, with mountains',
+  const wallpaper = await wallpaperContext.newPage();
+  wallpaper.setDefaultTimeout(90_000);
+  const cdp = await wallpaperContext.newCDPSession(wallpaper);
+  const wallpaperState = async () => {
+    await wallpaper.waitForTimeout(400);
+    return wallpaper.evaluate(() => {
+      const canvas = document.querySelector('.retro-terminal-wallpaper');
+      const box = canvas.getBoundingClientRect();
+      const desktop = canvas.parentElement.getBoundingClientRect();
+      const cells = [box.width / canvas.width, box.height / canvas.height];
+      const paints = window.__paints;
+      window.__paints = [];
+      return {
+        paints,
+        fits:
+          box.width >= desktop.width &&
+          box.height >= desktop.height &&
+          cells.every((cell) => {
+            const devicePx = cell * devicePixelRatio;
+            return Math.abs(devicePx - Math.round(devicePx)) < 0.05;
+          }),
+      };
+    });
+  };
+  await wallpaper.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  const wallpaperRuns = [['load', await wallpaperState()]];
+  check(
+    // The sun is on the right, so any ink in the left half is mountains.
+    'wallpaper: visible, with mountains',
+    await wallpaper.evaluate(() => {
+      const canvas = document.querySelector('.retro-terminal-wallpaper');
+      const { data } = canvas
+        .getContext('2d')
+        .getImageData(0, 0, canvas.width / 2, canvas.height);
+      return (
+        canvas.checkVisibility({
+          opacityProperty: true,
+          visibilityProperty: true,
+        }) &&
+        data.some((value) => value > 0)
+      );
+    }),
+  );
+  for (const [name, width, height, deviceScaleFactor] of [
+    ['resize + density', 1024, 640, 1.25],
+    ['density only', 0, 0, 1.5],
+  ]) {
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor,
+      mobile: false,
+    });
+    wallpaperRuns.push([name, await wallpaperState()]);
+    await cdp.send('Emulation.clearDeviceMetricsOverride');
+    wallpaperRuns.push([`${name}, back`, await wallpaperState()]);
+  }
+  check(
+    // A size + density change can go through an in-between grid, which is a
+    // picture of its own. Painting the same grid twice in a row is the waste.
+    'wallpaper: repaints on size and density changes, without consecutive duplicates',
+    wallpaperRuns.every(
+      ([, { paints, fits }]) =>
+        fits &&
+        paints.length > 0 &&
+        paints.every((grid, i) => grid !== paints[i - 1]),
+    ),
+    wallpaperRuns
+      .map(([name, { paints, fits }]) => `${name}: ${paints}${fits ? '' : ' (misfit)'}`)
+      .join('; '),
+  );
+  // 600.4px rounds down to exactly 200 cells, which would miss the edge.
   await wallpaper.evaluate(() => {
-    const canvas = document.querySelector('.retro-terminal-wallpaper');
-    const { data } = canvas
-      .getContext('2d')
-      .getImageData(0, 0, canvas.width / 2, canvas.height);
-    return (
-      canvas.checkVisibility({
-        opacityProperty: true,
-        visibilityProperty: true,
-      }) &&
-      data.some((value) => value > 0)
-    );
-  }),
-);
-for (const [name, width, height, deviceScaleFactor] of [
-  ['resize + density', 1024, 640, 1.25],
-  ['density only', 0, 0, 1.5],
-]) {
+    document.querySelector('.retro-terminal-shell').style.width = '600.4px';
+  });
+  check(
+    'wallpaper: reaches the edge of a fractional-width desktop',
+    (await wallpaperState()).fits,
+  );
+  await wallpaper.emulateMedia({ media: 'print' });
+  check(
+    'wallpaper: not repainted at the height of a printed page',
+    (await wallpaperState()).paints.length === 0,
+  );
+  await wallpaper.emulateMedia({ media: null });
+  // 418px isn't a whole number of cells, so the canvas is taller than that.
   await cdp.send('Emulation.setDeviceMetricsOverride', {
-    width,
-    height,
-    deviceScaleFactor,
+    width: 1280,
+    height: 418,
+    deviceScaleFactor: 1,
     mobile: false,
   });
-  wallpaperRuns.push([name, await wallpaperState()]);
-  await cdp.send('Emulation.clearDeviceMetricsOverride');
-  wallpaperRuns.push([`${name}, back`, await wallpaperState()]);
+  await wallpaper.goto(
+    `${BASE}/blog/protecting-against-compromised-packages-with-minimum-release-age#yarn-berry`,
+    { waitUntil: 'networkidle' },
+  );
+  check(
+    'wallpaper: a #heading link does not scroll the desktop to its overhang',
+    await wallpaper.evaluate(() => {
+      const shell = document.querySelector('.retro-terminal-shell');
+      const canvas = document.querySelector('.retro-terminal-wallpaper');
+      const { scrollTop } = document.querySelector(
+        '.retro-terminal-window--active .retro-terminal-show-scroll',
+      );
+      return (
+        canvas.offsetHeight > shell.clientHeight &&
+        scrollTop > 0 &&
+        shell.scrollTop === 0 &&
+        canvas.parentElement.scrollTop === 0
+      );
+    }),
+  );
+  await wallpaperContext.close();
+});
+
+const unknown = only.filter((name) => !sections.some((s) => s.name === name));
+if (unknown.length > 0) {
+  console.error(
+    `No section ${unknown.join(', ')}. Sections: ${sections.map(({ name }) => name).join(', ')}`,
+  );
+  process.exit(1);
 }
-check(
-  // A size + density change can go through an in-between grid, which is a
-  // picture of its own. Painting the same grid twice in a row is the waste.
-  'wallpaper: repaints on size and density changes, without consecutive duplicates',
-  wallpaperRuns.every(
-    ([, { paints, fits }]) =>
-      fits &&
-      paints.length > 0 &&
-      paints.every((grid, i) => grid !== paints[i - 1]),
-  ),
-  wallpaperRuns
-    .map(([name, { paints, fits }]) => `${name}: ${paints}${fits ? '' : ' (misfit)'}`)
-    .join('; '),
-);
-// 600.4px rounds down to exactly 200 cells, which would miss the edge.
-await wallpaper.evaluate(() => {
-  document.querySelector('.retro-terminal-shell').style.width = '600.4px';
-});
-check(
-  'wallpaper: reaches the edge of a fractional-width desktop',
-  (await wallpaperState()).fits,
-);
-await wallpaper.emulateMedia({ media: 'print' });
-check(
-  'wallpaper: not repainted at the height of a printed page',
-  (await wallpaperState()).paints.length === 0,
-);
-await wallpaper.emulateMedia({ media: null });
-// 418px isn't a whole number of cells, so the canvas is taller than that.
-await cdp.send('Emulation.setDeviceMetricsOverride', {
-  width: 1280,
-  height: 418,
-  deviceScaleFactor: 1,
-  mobile: false,
-});
-await wallpaper.goto(
-  `${BASE}/blog/protecting-against-compromised-packages-with-minimum-release-age#yarn-berry`,
-  { waitUntil: 'networkidle' },
-);
-check(
-  'wallpaper: a #heading link does not scroll the desktop to its overhang',
-  await wallpaper.evaluate(() => {
-    const shell = document.querySelector('.retro-terminal-shell');
-    const canvas = document.querySelector('.retro-terminal-wallpaper');
-    const { scrollTop } = document.querySelector(
-      '.retro-terminal-window--active .retro-terminal-show-scroll',
-    );
-    return (
-      canvas.offsetHeight > shell.clientHeight &&
-      scrollTop > 0 &&
-      shell.scrollTop === 0 &&
-      canvas.parentElement.scrollTop === 0
-    );
+// The longest first, so that none of them starts last. This only balances the
+// shards: a section that is missing here runs after these.
+const LONGEST = [
+  'place in reader mode',
+  'deep link',
+  'leaving the place while it loads',
+  'heading links',
+  'every page in reader mode',
+  'browser resize',
+  'without JavaScript',
+  'double tap',
+  'images',
+  'phone copy',
+  'Sandpack',
+  'wallpaper',
+  'HTTP',
+  'leaving the place before the script',
+  'tap',
+  'contrast in dark mode',
+  'contrast in light mode',
+  'cancelled switch to reader mode',
+  'double tap on a wide screen',
+  'Enter',
+  'phone editors',
+  'desktop home',
+];
+const rank = ({ name }) => (LONGEST.indexOf(name) + 1 || Infinity);
+const [index, count] = shard?.split('/').map(Number) ?? [1, 1];
+if (![index, count].every(Number.isInteger) || index < 1 || index > count) {
+  throw new Error(`Bad --shard=${shard}`);
+}
+const queue = sections
+  .filter(({ name }) => only.length === 0 || only.includes(name))
+  .toSorted((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)))
+  // Deal them out like cards, turning around after each round.
+  .filter((_, i) => {
+    const turn = i % (2 * count);
+    return Math.min(turn, 2 * count - 1 - turn) === index - 1;
+  });
+const planned = queue.length;
+const timings = [];
+await Promise.all(
+  Array.from({ length: CONCURRENCY }, async () => {
+    while (queue.length > 0) timings.push(await runSection(queue.shift()));
   }),
 );
-await wallpaperContext.close();
 
-await browser.close();
-
+console.log(
+  `\nSlowest sections: ${timings
+    .toSorted((a, b) => b.seconds - a.seconds)
+    .slice(0, 5)
+    .map(({ name, seconds }) => `${name} ${seconds.toFixed(1)}s`)
+    .join(', ')}`,
+);
+// Running nothing is not a success.
+check(
+  `all ${planned} sections ran`,
+  planned > 0 && timings.length === planned,
+  `${timings.length}`,
+);
 const failed = results.filter((r) => !r.pass);
 console.log(
-  `\n${results.length - failed.length}/${results.length} checks passed`,
+  `${results.length - failed.length}/${results.length} checks passed`,
 );
 process.exit(failed.length > 0 ? 1 : 0);
