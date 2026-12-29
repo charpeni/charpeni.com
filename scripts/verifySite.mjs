@@ -2356,6 +2356,24 @@ check(
 );
 await legacyContext.close();
 
+// --- Spaces before links: the build removes a line break before a tag ---
+{
+  const glued = [];
+  for (const path of ['/', '/contact', '/contributions', '/privacy-policy', '/nope']) {
+    for (const cookie of ['retro-os=1', 'retro-os=0']) {
+      const html = await (await fetch(`${BASE}${path}`, { headers: { cookie } })).text();
+      for (const [match] of html.matchAll(/[\p{L}\p{N}.,:!?]+<a\b[^>]*>[^<]*/gu)) {
+        glued.push(`${path}: ${match.replace(/<[^>]*>/, '|')}`);
+      }
+    }
+  }
+  check(
+    'text has a space before a link, in both modes',
+    glued.length === 0,
+    glued.join(', '),
+  );
+}
+
 // --- Root favicon: clients that never read the HTML ask for /favicon.ico ---
 const favicon = await page.request.get(`${BASE}/favicon.ico`);
 check(
