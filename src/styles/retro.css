@@ -1868,7 +1868,7 @@
   }
   .retro-terminal-desktop--empty .retro-terminal-footer-links {
     display: grid;
-    grid-template-columns: 1fr 1.25fr 0.8fr;
+    grid-template-columns: repeat(2, 1fr);
     align-items: stretch;
     gap: 6px;
     margin-bottom: 6px;
@@ -2142,6 +2142,12 @@
   }
   .retro-terminal-legal-window {
     padding: 14px 16px 18px;
+  }
+}
+/* A phone on its side has room for the four links of the footer in a row. */
+@media (min-width: 480px) and (max-height: 500px) and (pointer: coarse) {
+  .retro-terminal-desktop--empty .retro-terminal-footer-links {
+    grid-template-columns: repeat(4, 1fr);
   }
 }
 

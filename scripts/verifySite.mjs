@@ -2293,6 +2293,53 @@ check(
   );
 }
 
+// --- The footer of the phone layout, which shows when no window is open ---
+{
+  const uneven = [];
+  for (const [width, height, rows] of [
+    [360, 740, 2],
+    [390, 844, 2],
+    [844, 390, 1],
+  ]) {
+    const phoneContext = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const phone = await phoneContext.newPage();
+    await phone.goto(`${BASE}/`);
+    await phone.waitForFunction(() => window.__osReady === true);
+    await phone.click('.retro-terminal-window--active .retro-terminal-close');
+    await phone.locator('.retro-terminal-footer').waitFor();
+    const links = await phone.$$eval('.retro-terminal-footer-links a', (all) =>
+      all.map((link) => {
+        const box = link.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(link);
+        return {
+          top: Math.round(box.top),
+          width: Math.round(box.width),
+          space: Math.round((box.width - text.getBoundingClientRect().width) / 2),
+        };
+      }),
+    );
+    if (
+      links.length !== 4 ||
+      new Set(links.map((link) => link.top)).size !== rows ||
+      new Set(links.map((link) => link.width)).size !== 1 ||
+      links.some((link) => link.space < 8)
+    ) {
+      uneven.push(`${width}px: ${JSON.stringify(links)}`);
+    }
+    await phoneContext.close();
+  }
+  check(
+    'on phones, the links of the footer have the same width, with room for the text',
+    uneven.length === 0,
+    uneven.join(', '),
+  );
+}
+
 // --- The Copy button of the phone layout ---
 {
   const phone = await context.newPage();
