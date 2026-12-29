@@ -12,6 +12,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import axe from 'axe-core';
 import { imageSize } from 'image-size';
 import { chromium } from 'playwright';
+import sharp from 'sharp';
 
 const BASE = process.argv[2] ?? 'http://localhost:4321';
 // Derived, not hardcoded — every new post used to silently break the three
@@ -1823,6 +1824,10 @@ check(
 const imagePage = await context.newPage();
 await imagePage.route(/\/(?:static\/images|_opt)\//, () => {});
 const wrongShapes = [];
+// Resized variants only have the first frame, so an animated image that offers
+// them is a still one in the browser.
+const animatedImages = new Set();
+const stilledImages = new Set();
 for (const slug of slugs) {
   const source = readFileSync(
     new URL(`../posts/${slug}.mdx`, import.meta.url),
@@ -1842,6 +1847,7 @@ for (const slug of slugs) {
           const { width, height } = getComputedStyle(img);
           return {
             src: img.getAttribute('src'),
+            srcset: img.getAttribute('srcset'),
             width: Number.parseFloat(width),
             height: Number.parseFloat(height),
           };
@@ -1849,10 +1855,14 @@ for (const slug of slugs) {
       );
     }, mode === 'reader');
     if (boxes.length === 0) wrongShapes.push(`${slug}: no images`);
-    for (const { src, width, height } of boxes) {
-      const file = imageSize(
-        readFileSync(new URL(`../public${src}`, import.meta.url)),
-      );
+    for (const { src, srcset, width, height } of boxes) {
+      const buffer = readFileSync(new URL(`../public${src}`, import.meta.url));
+      const { pages = 1 } = await sharp(buffer).metadata();
+      if (pages > 1) {
+        animatedImages.add(src);
+        if (srcset) stilledImages.add(src);
+      }
+      const file = imageSize(buffer);
       const expected = (width * file.height) / file.width;
       if (width === 0 || Math.abs(height - expected) >= 1) {
         wrongShapes.push(
@@ -1866,6 +1876,11 @@ check(
   'every image in a post gets a space with the shape of its file',
   wrongShapes.length === 0,
   wrongShapes.join('; '),
+);
+check(
+  'animated images in posts keep their animation',
+  animatedImages.size > 0 && stilledImages.size === 0,
+  `${animatedImages.size} animated${stilledImages.size > 0 ? `, still: ${[...stilledImages].join(', ')}` : ''}`,
 );
 await imagePage.close();
 

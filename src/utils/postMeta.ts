@@ -86,8 +86,8 @@ export function getImageMeta(image: string):
 /**
  * WebP srcset for a /static/images asset (variants generated at config
  * load under /_opt — the original URL stays canonical). Undefined for
- * unoptimized formats (gif/svg) and unknown images, in which case callers
- * render the plain original.
+ * unoptimized images (gif/svg, animated webp) and unknown ones, in which case
+ * callers render the plain original.
  */
 export function getResponsiveImage(
   image: string,
