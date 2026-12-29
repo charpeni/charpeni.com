@@ -3,6 +3,7 @@ import '@shikijs/twoslash/style-rich.css';
 import 'rehype-callouts/theme/obsidian';
 
 import Enhancer from '@/components/Enhancer.astro';
+import ModeCheck from '@/components/ModeCheck.astro';
 import { getImageMeta, SITE_URL } from '@/utils/postMeta';
 import { personLd, websiteLd } from '@/utils/structuredData';
 import '@/styles/app.css';
@@ -59,78 +60,7 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    {/*
-      Pre-paint mode gate. The terminal desktop is the server-rendered
-      default; the `retro-os` cookie's `0` value opts into reader mode.
-      Legacy `?retro=1` deep links re-enter terminal mode and strip the
-      param (RetroModeContext.tsx parity). Reader dark mode follows the old
-      next-themes `theme` localStorage key ('class' strategy).
-    */}
-    <script is:inline>
-      (function () {
-        var params = new URLSearchParams(location.search);
-        var retroParam = params.get('retro');
-        if (retroParam === '1' || retroParam === 'true') {
-          document.cookie =
-            'retro-os=1; path=/; max-age=31536000; samesite=lax';
-          params.delete('retro');
-          var search = params.toString();
-          history.replaceState(
-            history.state,
-            '',
-            location.pathname + (search ? '?' + search : '') + location.hash,
-          );
-        }
-        var match = document.cookie.match(/(?:^|; )retro-os=([^;]*)/);
-        if (match && match[1] === '0') {
-          document.documentElement.dataset.reader = 'true';
-          // Fixel is a reader-mode-only typeface: the terminal skin renders
-          // everything in system monospace, and the reader scaffolding is
-          // `display:none` there, so the browser never requests a weight on
-          // its own. Static <link rel=preload> in the head would therefore
-          // pull the whole family for *every* visitor to fetch nothing they
-          // can see. The HTML is mode-agnostic and edge-cached, so the
-          // preload can't be server-rendered per mode — inject it here, still
-          // pre-paint, for the visitors who actually render Fixel.
-          ['Regular', 'ExtraBold'].forEach(function (weight) {
-            var link = document.createElement('link');
-            link.rel = 'preload';
-            link.as = 'font';
-            link.type = 'font/woff2';
-            link.crossOrigin = 'anonymous';
-            link.href = '/fonts/FixelText-' + weight + '.woff2';
-            document.head.appendChild(link);
-          });
-          var theme = null;
-          try {
-            theme = localStorage.getItem('theme');
-          } catch (e) {}
-          var dark =
-            theme === 'dark' ||
-            ((theme === null || theme === 'system') &&
-              matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.classList.toggle('dark', dark);
-          // Live-follow OS theme changes while no explicit choice is stored
-          // (next-themes parity — it kept a matchMedia listener attached).
-          matchMedia('(prefers-color-scheme: dark)').addEventListener(
-            'change',
-            function (event) {
-              var stored = null;
-              try {
-                stored = localStorage.getItem('theme');
-              } catch (e) {}
-              if (stored === null || stored === 'system') {
-                document.documentElement.classList.toggle(
-                  'dark',
-                  event.matches,
-                );
-              }
-            },
-          );
-        }
-      })();
-    </script>
-
+    <ModeCheck />
     <title>{title}</title>
     <meta
       name="robots"
@@ -187,7 +117,6 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
       ))
     }
 
-    {/* Font preloads are injected by the mode gate above — reader mode only. */}
     <link href="/static/favicons/favicon.ico" rel="shortcut icon" />
     <link href="/static/favicons/site.webmanifest" rel="manifest" />
     <link
@@ -257,33 +186,44 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
       overlapping windows) traps everything in the first viewport. This
       un-fixes those layers so the server-rendered content — already complete
       in the DOM for crawlers — flows as a normal, scrollable document.
-      Only applies in terminal mode; no-JS visitors are always in terminal
-      mode (data-reader is set by script). `is:inline` keeps it verbatim, and
-      `!important` beats the desktop's geometry rules.
+      `is:inline` keeps it verbatim, and `!important` beats the desktop's
+      geometry rules.
     */}
     <noscript>
       <style is:inline>
-        html:not([data-reader]),
-        html:not([data-reader]) body {
+        html,
+        body {
           overflow: auto !important;
           height: auto !important;
+          min-width: 0 !important;
         }
-        html:not([data-reader]) .retro-terminal-shell {
+        .retro-terminal-shell {
           position: static !important;
+          height: auto !important;
           overflow: visible !important;
           user-select: auto !important;
         }
-        html:not([data-reader]) .retro-terminal-desktop {
+        .retro-terminal-desktop {
           position: static !important;
           height: auto !important;
           padding: 1rem 0 !important;
         }
-        html:not([data-reader]) .retro-terminal-crt,
-        html:not([data-reader]) .retro-terminal-launcher {
+        @media screen {
+          /* Room for the buttons in the top corners. */
+          .retro-terminal-desktop {
+            padding-top: 3.5rem !important;
+          }
+        }
+        .retro-terminal-profile-links {
+          white-space: normal !important;
+        }
+        .retro-terminal-crt,
+        .retro-terminal-launcher,
+        .retro-terminal-profile-icon {
           display: none !important;
         }
-        html:not([data-reader]) .retro-terminal-window,
-        html:not([data-reader]) .retro-terminal-window--ssr {
+        .retro-terminal-window,
+        .retro-terminal-window--ssr {
           position: static !important;
           transform: none !important;
           width: auto !important;
@@ -297,16 +237,18 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
         /* The window body is `flex: 1` so the manager can size it; with a
            content-height window that resolves to 0 and collapses. Let it size
            to its content instead. */
-        html:not([data-reader]) .retro-terminal-content,
-        html:not([data-reader]) .retro-terminal-show-scroll,
-        html:not([data-reader]) .retro-terminal-legal-window {
+        .retro-terminal-content,
+        .retro-terminal-show-scroll,
+        .retro-terminal-legal-window {
           flex: 0 0 auto !important;
           height: auto !important;
           min-height: 0 !important;
           overflow: visible !important;
         }
-        /* The profile card is absolutely placed onto the desktop; flow it. */
-        html:not([data-reader]) .retro-terminal-profile {
+        /* The profile card and the footer are absolutely placed onto the
+           desktop, where they would cover the windows; flow them. */
+        .retro-terminal-profile,
+        .retro-terminal-footer {
           position: static !important;
           transform: none !important;
           max-width: none !important;
@@ -315,14 +257,18 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
            start at opacity:0 / scaled and are meant to settle as the manager
            mounts. Without JS there is no mount, so kill them and force the
            resting visible state — otherwise whole windows stay invisible. */
-        html:not([data-reader]) .retro-terminal-shell * {
+        .retro-terminal-shell * {
           animation: none !important;
         }
-        html:not([data-reader]) .retro-terminal-window,
-        html:not([data-reader]) .retro-terminal-profile,
-        html:not([data-reader]) .retro-terminal-content,
-        html:not([data-reader]) .retro-terminal-log,
-        html:not([data-reader]) .retro-terminal-row {
+        /* Long addresses, on the narrowest screens. */
+        .retro-terminal-prose {
+          overflow-wrap: anywhere;
+        }
+        .retro-terminal-window,
+        .retro-terminal-profile,
+        .retro-terminal-content,
+        .retro-terminal-log,
+        .retro-terminal-row {
           opacity: 1 !important;
         }
         /* On a post page the article is the primary content; in DOM order it
@@ -330,28 +276,25 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
            to the top for no-JS readers. Scoped to pages that actually have a
            `show:` window via :has() (posts only); unsupported browsers simply
            keep DOM order, which is still fully readable. */
-        html:not([data-reader])
-          .retro-terminal-desktop:has([data-retro-window-id^='show:']) {
+        .retro-terminal-desktop:has([data-retro-window-id^='show:']) {
           display: flex !important;
           flex-direction: column !important;
         }
         /* article first, git-log archive second, profile/rest after. The show
            window and the git-log's [data-window-host] are both direct flex
            children of the desktop, so order them directly. */
-        html:not([data-reader])
-          .retro-terminal-desktop:has([data-retro-window-id^='show:'])
+        .retro-terminal-desktop:has([data-retro-window-id^='show:'])
           [data-retro-window-id^='show:'] {
           order: -2 !important;
         }
-        html:not([data-reader])
-          .retro-terminal-desktop:has([data-retro-window-id^='show:'])
+        .retro-terminal-desktop:has([data-retro-window-id^='show:'])
           [data-window-host] {
           order: -1 !important;
         }
       </style>
     </noscript>
   </head>
-  <body class="bg-white dark:bg-black">
+  <body>
     <slot />
     <Enhancer />
   </body>

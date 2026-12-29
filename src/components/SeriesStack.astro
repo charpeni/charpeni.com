@@ -1,6 +1,8 @@
 ---
 import { getCollection } from 'astro:content';
 
+import { getSeriesParts } from '@/utils/postMeta';
+
 import type { CollectionEntry } from 'astro:content';
 
 interface Props {
@@ -15,32 +17,20 @@ interface Props {
  * being read. Posts opt in with a `series` frontmatter field; order comes
  * from publishedAt. Renders nothing unless the series has at least two
  * posts.
- *
- * Same DOM, two presentations (see app.css mode gates): the retro skin
- * dresses it as a stamped paper note with `(HEAD)` on the current post,
- * reader mode as a plain stacked list with a "you are here" marker.
  */
 const { post } = Astro.props;
 const series = post.data.series;
 
-const entries = series
-  ? (await getCollection('posts'))
-      .filter((p) => p.data.series === series)
-      .toSorted(
-        (a, b) =>
-          Number(new Date(a.data.publishedAt)) -
-          Number(new Date(b.data.publishedAt)),
-      )
-  : [];
+const entries = getSeriesParts(post, await getCollection('posts'));
 const currentIndex = entries.findIndex((p) => p.id === post.id);
 /** Stack order: part numbers descend, newest post on top. */
 const stack = entries.map((p, i) => ({ p, part: i + 1 })).toReversed();
 ---
 
 {
-  entries.length > 1 && currentIndex !== -1 ? (
+  entries.length > 0 ? (
     <nav class="series-stack" aria-label={`Series: ${series}`}>
-      <span class="series-stack-stamp retro-only" aria-hidden="true">
+      <span class="series-stack-stamp" aria-hidden="true">
         series
       </span>
       <div class="series-stack-header">
@@ -62,7 +52,7 @@ const stack = entries.map((p, i) => ({ p, part: i + 1 })).toReversed();
           >
             <span class="series-stack-num" aria-hidden="true">{part}.</span>
             {part - 1 === currentIndex && (
-              <span class="series-stack-head retro-only" aria-hidden="true">
+              <span class="series-stack-head" aria-hidden="true">
                 (HEAD)
               </span>
             )}
@@ -72,9 +62,6 @@ const stack = entries.map((p, i) => ({ p, part: i + 1 })).toReversed();
               <a class="series-stack-title" href={`/blog/${p.id}`}>
                 {p.data.title}
               </a>
-            )}
-            {part - 1 === currentIndex && (
-              <span class="series-stack-here reader-only">← you are here</span>
             )}
           </li>
         ))}

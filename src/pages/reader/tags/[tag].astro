@@ -1,0 +1,29 @@
+---
+import { getCollection } from 'astro:content';
+
+import PostList from '@/components/reader/PostList.astro';
+import ReaderLayout from '@/layouts/ReaderLayout.astro';
+import { sortByPublishedAt } from '@/utils/postMeta';
+
+export async function getStaticPaths() {
+  const posts = sortByPublishedAt(await getCollection('posts'));
+  const tags = new Set(posts.flatMap((post) => post.data.tags));
+  return [...tags].map((tag) => ({
+    params: { tag },
+    props: { posts: posts.filter((post) => post.data.tags.includes(tag)) },
+  }));
+}
+
+const { tag } = Astro.params;
+const { posts } = Astro.props;
+const count = `${posts.length} ${posts.length === 1 ? 'post' : 'posts'}`;
+---
+
+<ReaderLayout
+  title={`#${tag} · Nicolas Charpentier`}
+  description={`${count} tagged ${tag}.`}
+>
+  <h1>{tag}</h1>
+  <p>{count}. <a href="/">All posts</a></p>
+  <PostList posts={posts} />
+</ReaderLayout>

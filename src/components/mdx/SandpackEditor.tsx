@@ -4,14 +4,8 @@ import {
   SandpackPreview,
   SandpackProvider,
 } from '@codesandbox/sandpack-react';
-import { useEffect, useState } from 'react';
 
 import type { ComponentPropsWithoutRef } from 'react';
-
-const readerDark = () =>
-  typeof document !== 'undefined' &&
-  document.documentElement.dataset.reader === 'true' &&
-  document.documentElement.classList.contains('dark');
 
 export type SandpackEditorProps = Pick<
   ComponentPropsWithoutRef<typeof SandpackProvider>,
@@ -23,8 +17,8 @@ export type SandpackEditorProps = Pick<
 };
 
 /**
- * Port of components/Sandpack.tsx. Theme: next-themes is gone — reader dark
- * mode is the `dark` class on <html> (terminal mode is always cream/light).
+ * Theme: the system's on a page that has a dark version, which is only reader
+ * mode. The terminal is always light.
  *
  * Split out of SandpackReact so the CodeMirror bundle lands in its own chunk
  * that only loads once the embed is near the viewport — see SandpackReact.
@@ -38,24 +32,14 @@ export default function SandpackEditor({
   options,
   customSetup,
 }: SandpackEditorProps) {
-  const [isDark, setIsDark] = useState(readerDark);
-  useEffect(() => {
-    // Re-theme live when the reader dark-mode toggle flips the `dark` class
-    // (parity with the old next-themes-driven re-render).
-    const observer = new MutationObserver(() => setIsDark(readerDark()));
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class', 'data-reader'],
-    });
-    return () => observer.disconnect();
-  }, []);
+  const { colorScheme } = getComputedStyle(document.documentElement);
 
   return (
     <SandpackProvider
       template={template}
       files={files}
       customSetup={customSetup}
-      theme={isDark ? 'dark' : 'light'}
+      theme={colorScheme.includes('dark') ? 'auto' : 'light'}
       options={options}
     >
       <SandpackLayout>

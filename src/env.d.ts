@@ -3,3 +3,8 @@
 // TypeScript's `noUncheckedSideEffectImports` (on by default since 6.0)
 // rejects the import in BaseLayout.astro.
 declare module 'rehype-callouts/theme/obsidian';
+
+interface Window {
+  /** Set in src/pages/reader/blog/[slug].astro, for readingPlace.ts. */
+  __hasMovedOn?: boolean;
+}

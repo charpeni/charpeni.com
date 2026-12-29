@@ -2,6 +2,7 @@
  * Headless-browser verification of the Astro rewrite: server-rendered
  * terminal desktop (default), window adoption, partial-fetch windows,
  * keyboard nav, reader mode, legacy params, and the AI-indexing surface.
+ * Reader mode needs the worker: `pnpm preview` or a deployment, not `astro dev`.
  *
  * Usage: node scripts/verifySite.mjs [baseUrl] [section…] [--shard=1/4]
  * (default: astro dev on :4321, every section)
@@ -30,6 +31,11 @@ const POST_COUNT = readdirSync(new URL('../posts', import.meta.url)).filter(
 const slugs = readdirSync(new URL('../posts', import.meta.url)).flatMap(
   (file) => (file.endsWith('.mdx') ? [file.slice(0, -'.mdx'.length)] : []),
 );
+// Only on the pages of reader mode.
+const READER_FOOTER = 'class="site links"';
+const READER_COOKIE = { name: 'retro-os', value: '0', url: BASE };
+/** Runs in the page. */
+const isReaderPage = () => document.querySelector('footer.site') !== null;
 const results = [];
 
 function check(name, condition, detail = '') {
@@ -104,7 +110,7 @@ section('raw HTML', async ({ context }) => {
     raw.includes('retro-terminal-shell') &&
       raw.includes('retro-terminal-show-title') &&
       raw.includes('retro-terminal-row') &&
-      !/<html[^>]*data-reader/.test(raw),
+      !raw.includes(READER_FOOTER),
   );
   check(
     'raw post HTML: 4 JSON-LD blocks, canonical, markdown alternate',
@@ -167,15 +173,6 @@ section('raw HTML', async ({ context }) => {
       `keep it on one line, below {/* prettier-ignore */}: ${splitText.join(', ')}`,
   );
   const rawHome = await (await page.request.get(`${BASE}/`)).text();
-  check(
-    // Regression guard for the FCP fix: only page 1's card group may ship in
-    // the homepage document; the rest are /partials/home-posts fragments.
-    // \d-valued only: the inline pagination script contains the selector
-    // template `[data-page="${p}"]`, which a bare prefix match would count.
-    'raw homepage HTML: exactly one pagination group inlined',
-    (rawHome.match(/data-page="\d+"/g) ?? []).length === 1 &&
-      rawHome.includes('data-page-groups'),
-  );
   check(
     'raw homepage HTML: the first heading is an H1',
     rawHome.match(/<h[1-6]/)?.[0] === '<h1',
@@ -241,19 +238,19 @@ section('desktop home', async ({ context }) => {
   await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
   await page.mouse.down();
   await page.mouse.move(bar.x + bar.width / 2 + 80, bar.y + bar.height / 2 + 50, {
-    steps: 4,
+      steps: 4,
   });
   await page.mouse.up();
   check(
     'term window drags via adopted-node style writes',
     await page.evaluate(
       ({ x, y }) => {
-        const el = document.querySelector('[data-retro-window-id="term"]');
-        return (
-          parseInt(el.style.left) === x + 80 &&
-          parseInt(el.style.top) === y + 50 &&
-          el.__adopted === 'yes'
-        );
+      const el = document.querySelector('[data-retro-window-id="term"]');
+      return (
+        parseInt(el.style.left) === x + 80 &&
+        parseInt(el.style.top) === y + 50 &&
+        el.__adopted === 'yes'
+      );
       },
       before,
     ),
@@ -495,7 +492,6 @@ const openTablet = async (viewport) => {
     addEventListener('pointerdown', log, { capture: true });
   });
   const tablet = await touchContext.newPage();
-  // By slug: posts with interactive examples open with a page load instead.
   const row = tablet.locator(
     '[data-log-slug="the-bun-lockfile-gap-when-ci-passes-with-the-old-version"]',
   );
@@ -559,30 +555,10 @@ section('tap', async () => {
     );
   }
   const afterClose = await openPosts();
-  // A post with Sandpack editors replaces the document. That has to wait for
-  // the second tap too, which would otherwise land on the new one.
-  const sandpackRow = tablet.locator(
-    '[data-log-slug="dont-blindly-use-usetransition-everywhere"]',
-  );
-  await sandpackRow.scrollIntoViewIfNeeded();
-  await tablet.evaluate(() => {
-    document.addEventListener('click', (event) => {
-      sessionStorage.setItem('tapped-at', performance.timeOrigin + event.timeStamp);
-    }, { capture: true, once: true });
-  });
-  const reloaded = tablet.waitForEvent('load', { timeout: 10_000 }).then(
-    () => true,
-    () => false,
-  );
-  await sandpackRow.tap({ timeout: 5_000 }).catch(() => {});
-  const loadedAgain = await reloaded;
-  const delay = await tablet.evaluate(
-    () => performance.timeOrigin - Number(sessionStorage.getItem('tapped-at')),
-  );
   check(
-    'a tap elsewhere works right away, and a full page load waits for a double tap',
-    close !== null && afterClose === 0 && loadedAgain && delay >= 390,
-    JSON.stringify({ afterClose, loadedAgain, delay: Math.round(delay) }),
+    'a tap elsewhere works right away',
+    close !== null && afterClose === 0,
+    JSON.stringify({ afterClose }),
   );
   await touchContext.close();
 });
@@ -650,7 +626,10 @@ section('double tap', async () => {
 // On a wide screen the post opens beside the row, and the second tap lands on
 // the archive again. That must not bring the archive back to the front.
 section('double tap on a wide screen', async () => {
-  const { touchContext, tablet, pressGap } = await openTablet({ width: 1440, height: 768 });
+  const { touchContext, tablet, openPosts, pressGap } = await openTablet({
+    width: 1440,
+    height: 768,
+  });
   for (const [slug, firstPress] of [
     ['the-bun-lockfile-gap-when-ci-passes-with-the-old-version', 0],
     ['dont-blindly-use-usetransition-everywhere', 2],
@@ -659,6 +638,7 @@ section('double tap on a wide screen', async () => {
     await tablet.waitForFunction(() => window.__osReady === true);
     const wideRow = tablet.locator(`[data-log-slug="${slug}"]`);
     await wideRow.scrollIntoViewIfNeeded();
+    await tablet.evaluate(() => (window.__samePage = true));
     const box = await wideRow.boundingBox();
     const [left, top] = [box.x + 8, box.y + box.height / 2];
     await tablet.touchscreen.tap(left, top);
@@ -670,16 +650,16 @@ section('double tap on a wide screen', async () => {
       [left, top],
     );
     await tablet.touchscreen.tap(left, top);
-    await tablet.waitForTimeout(1_500);
-    await tablet.waitForFunction(() => window.__osReady === true);
+    await openPosts();
     const after = await tablet.evaluate(() => [
       document.querySelector('.retro-terminal-window--active')?.dataset
         .retroWindowId,
       location.pathname,
+      window.__samePage,
     ]);
     check(
       `a double tap on a row that stays visible opens ${slug}`,
-      under === slug && after.join() === `show:${slug},/blog/${slug}`,
+      under === slug && after.join() === `show:${slug},/blog/${slug},true`,
       JSON.stringify({ under, after, pressGap: await pressGap(firstPress) }),
     );
   }
@@ -687,9 +667,30 @@ section('double tap on a wide screen', async () => {
 });
 
 // --- A post is a window in the terminal, and the page itself elsewhere ---
-section('roles of a post', async () => {
+section('roles of a post', async ({ context }) => {
+  const page = await context.newPage();
   const roles = {};
   let isTabStop = false;
+  /** Pages whose HTML doesn't have one main content, with a heading. */
+  const withoutMain = [];
+  for (const path of ['/', '/tags/react', '/contributions', '/contact', '/nope']) {
+    const html = await (await page.request.get(`${BASE}${path}`)).text();
+    const isMain = await page.evaluate((source) => {
+      const doc = new DOMParser().parseFromString(source, 'text/html');
+      const [main, other] = doc.querySelectorAll('main, [role="main"]');
+      return (
+        !other &&
+        main?.matches('.retro-terminal-window--active') &&
+        main.querySelector('h1') !== null
+      );
+    }, html);
+    if (!isMain) withoutMain.push(path);
+  }
+  check(
+    'the active window is the main content of the page in the HTML',
+    withoutMain.length === 0,
+    withoutMain.join(),
+  );
   for (const [mode, options] of [
     ['terminal', {}],
     ['reader', {}],
@@ -697,9 +698,7 @@ section('roles of a post', async () => {
   ]) {
     const roleContext = await browser.newContext(options);
     if (mode === 'reader') {
-      await roleContext.addCookies([
-        { name: 'retro-os', value: '0', url: BASE },
-      ]);
+      await roleContext.addCookies([READER_COOKIE]);
     }
     const rolePage = await roleContext.newPage();
     await rolePage.goto(`${BASE}/blog/graphql-enums-are-unsafe`);
@@ -734,6 +733,80 @@ section('roles of a post', async () => {
       roles.reader === 'main' &&
       roles['no JavaScript'] === 'main',
     JSON.stringify({ ...roles, isTabStop }),
+  );
+});
+
+// --- Without JavaScript, the parts of the desktop don't cover any text ---
+section('without JavaScript', async () => {
+  const covered = [];
+  for (const width of [360, 700, 901, 1280]) {
+    const plainContext = await browser.newContext({
+      viewport: { width, height: 900 },
+      javaScriptEnabled: false,
+    });
+    const plain = await plainContext.newPage();
+    for (const [path, scroll] of [
+      ['/', 0],
+      ['/blog/graphql-enums-are-unsafe', 0],
+      ['/blog/graphql-enums-are-unsafe', 1500],
+      ['/contact', 0],
+    ]) {
+      await plain.goto(`${BASE}${path}`);
+      await plain.mouse.move(width / 2, 450);
+      await plain.mouse.wheel(0, scroll);
+      await plain.waitForTimeout(200);
+      const covers = await plain.evaluate(() => {
+        const parts = [
+          ...document.querySelectorAll(
+            '.retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-profile-icon, .retro-terminal-footer, .retro-terminal-exit',
+          ),
+        ].filter((part) => part.checkVisibility());
+        const texts = document.createTreeWalker(
+          document.querySelector('.retro-terminal-shell'),
+          NodeFilter.SHOW_TEXT,
+        );
+        const found = new Set();
+        let visible = 0;
+        while (texts.nextNode()) {
+          const { data, parentElement } = texts.currentNode;
+          if (!data.trim() || !parentElement.checkVisibility()) continue;
+          const range = document.createRange();
+          range.selectNode(texts.currentNode);
+          const text = range.getBoundingClientRect();
+          if (parentElement.closest('.retro-terminal-window--active')) {
+            visible += data.trim().length;
+          }
+          for (const part of parts) {
+            const box = part.getBoundingClientRect();
+            if (part.contains(texts.currentNode) && text.right > innerWidth) {
+              found.add(`${part.className} past the edge`);
+            }
+            const overlaps =
+              text.left < box.right &&
+              text.right > box.left &&
+              text.top < box.bottom &&
+              text.bottom > box.top;
+            // Not its own text, nor the text around it.
+            if (
+              overlaps &&
+              !part.contains(texts.currentNode) &&
+              !parentElement.contains(part)
+            ) {
+              found.add(part.className);
+            }
+          }
+        }
+        if (visible < 200) found.add('the active window has no text');
+        return [...found];
+      });
+      if (covers.length > 0) covered.push(`${path} at ${width}px, scrolled ${scroll}px: ${covers}`);
+    }
+    await plainContext.close();
+  }
+  check(
+    'without JavaScript, nothing on the desktop covers text',
+    covered.length === 0,
+    covered.join('; '),
   );
 });
 
@@ -953,7 +1026,7 @@ section('deep link', async ({ context }) => {
   const page2 = await context.newPage();
   page2.setDefaultTimeout(90_000);
   await page2.goto(`${BASE}/blog/be-careful-with-javascript-default-parameters`, {
-    waitUntil: 'networkidle',
+      waitUntil: 'networkidle',
   });
   await page2.waitForFunction(() => window.__osReady === true);
   check(
@@ -1169,12 +1242,19 @@ section('tag pages', async () => {
   const command = await tagPage.textContent('.retro-terminal-prompt-cmd');
   expect(`command: ${command.trim()}`, command.includes("--grep='#react'"));
 
-  const posts = await tagPage.$$eval('main h2', (titles) =>
-    titles.map((title) => title.closest('a').href),
+  const inReader = await browser.newContext();
+  await inReader.addCookies([READER_COOKIE]);
+  const readerTag = await inReader.newPage();
+  await readerTag.goto(`${BASE}/tags/react`);
+  const posts = await readerTag.$$eval('.posts a', (links) =>
+    links.map(({ href }) => href),
   );
+  await inReader.close();
   expect(
     `${(await rows()).length} rows for ${posts.length} posts`,
-    posts.length > 1 && (await rows()).join() === posts.join(),
+    // Reader mode has the parts of a series from the same day in reading order.
+    posts.length > 1 &&
+      (await rows()).toSorted().join() === posts.toSorted().join(),
   );
 
   // Rows are counted per page, so the archive keeps the one selected there,
@@ -1242,11 +1322,11 @@ section('heading links', async ({ context }) => {
   const clickLink = (id) =>
     tab.click(`.retro-terminal-window--active a[href="${post}#${id}"]`);
   /** Hold a post's content back until the returned function is called. */
-  const holdContent = async (path = post) => {
+  const holdContent = async () => {
     let release;
     const held = new Promise((resolve) => (release = resolve));
     await tab.route(
-      `**${path}/content`,
+      `**${post}/content`,
       async (route) => {
         await held;
         await route.continue();
@@ -1260,7 +1340,7 @@ section('heading links', async ({ context }) => {
       .locator(`[data-window-content] #${id}`)
       .waitFor({ state: 'attached', timeout: 10_000 })
       .catch(() => {});
-  const isAtHeading = async (id, content = '[data-window-content]') => {
+  const isAtHeading = async (id) => {
     // The reveal is synchronous once the content is in; leave room for a frame.
     await tab.waitForTimeout(300);
     return tab.evaluate((heading) => {
@@ -1275,7 +1355,7 @@ section('heading links', async ({ context }) => {
             scroller.getBoundingClientRect().top,
         ) < 40
       );
-    }, `${content} #${id}`);
+    }, `[data-window-content] #${id}`);
   };
   const currentUrl = () =>
     tab.evaluate(() => location.pathname + location.hash);
@@ -1345,58 +1425,47 @@ section('heading links', async ({ context }) => {
     );
   }
 
-  // Posts with Sandpack editors replace the page instead, and have to land on
-  // the heading as well, here after another post was in front for a while. No
-  // post links to a heading of one yet, so point an existing link at it.
+  // A post with Sandpack editors is no exception. No post links to a heading of
+  // one yet, so point an existing link at it.
   const sandpackPost = '/blog/dont-blindly-use-usetransition-everywhere';
   await openSource();
-  release = await holdContent(sandpackPost);
   await tab.evaluate(
     ([href, to]) =>
       document.querySelector(`.prose a[href="${href}"]`).setAttribute('href', to),
     [`${post}#yarn-berry`, `${sandpackPost}#better-solutions`],
   );
   await tab.click(`.prose a[href^="${sandpackPost}"]`);
-  await tab.goBack();
-  await tab.keyboard.press('Escape');
-  const pageLoad = tab.waitForEvent('load', { timeout: 10_000 }).then(
-    () => true,
-    () => false,
-  );
-  release();
-  const loadedAsPage = await pageLoad;
-  await tab.waitForFunction(() => window.__osReady === true);
+  await contentLoaded('better-solutions');
   check(
-    'a Sandpack post that loads as a full page is at its #heading too',
-    loadedAsPage &&
-      (await isAtHeading(
-        'better-solutions',
-        '.retro-terminal-prose:not([data-window-content] *)',
-      )) &&
-      (await currentUrl()) === `${sandpackPost}#better-solutions`,
+    'a Sandpack post opens next to the current window, at its #heading too',
+    (await isAtHeading('better-solutions')) &&
+      (await currentUrl()) === `${sandpackPost}#better-solutions` &&
+      (await sourceWindow.count()) === 1,
   );
   await tab.close();
 });
 
 /**
- * Scroll whichever container actually scrolls. In terminal mode the desktop
- * is `position:fixed; overflow:hidden`, so the article scrolls inside
- * `.retro-terminal-show-scroll`, not the window.
+ * Scroll to each editor of a post and wait there until it is ready. They only
+ * watch for the viewport once React runs, so scrolling past them could be too
+ * early. Returns how many got ready.
  */
-const scrollThrough = (tab) =>
-  tab.evaluate(async () => {
-    const box = document.querySelector('.retro-terminal-show-scroll');
-    const target = box ?? document.scrollingElement;
-    const height = box ? box.scrollHeight : document.body.scrollHeight;
-    for (let y = 0; y <= height; y += 400) {
-      target.scrollTo({ top: y, behavior: 'instant' });
-      // The editors watch for this position, which takes a frame, however long
-      // that is on a busy machine.
-      await new Promise((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(resolve));
-      });
-    }
-  });
+const mountEditors = async (tab) => {
+  let ready = 0;
+  const embeds = tab.locator('.sandpackContainer:has(> astro-island)');
+  for (const embed of await embeds.all()) {
+    await embed.evaluate((el) => el.scrollIntoView());
+    ready += await embed
+      .locator('.cm-editor')
+      .first()
+      .waitFor({ timeout: 15_000 })
+      .then(
+        () => 1,
+        () => 0,
+      );
+  }
+  return ready;
+};
 
 // --- Sandpack: mounts on deep-link AND in a terminal-opened window ---
 section('Sandpack', async ({ context }) => {
@@ -1405,6 +1474,7 @@ section('Sandpack', async ({ context }) => {
   await sp.goto(`${BASE}/blog/dont-blindly-use-usetransition-everywhere`, {
     waitUntil: 'networkidle',
   });
+
   // The editors are lazy by design: SandpackReact gates the ~270KB CodeMirror
   // import on an IntersectionObserver so it stays out of the critical path.
   // All four sit below the fold, so none should have mounted on arrival.
@@ -1412,270 +1482,461 @@ section('Sandpack', async ({ context }) => {
     'deep link: Sandpack defers the below-fold editors',
     (await sp.locator('.sp-wrapper').count()) === 0,
   );
-  await scrollThrough(sp);
-  await sp.waitForFunction(
-    () => document.querySelectorAll('.sp-wrapper').length >= 4,
-    undefined,
-    { timeout: 60_000 },
-  );
   check(
     'deep link: every Sandpack editor mounts once scrolled to (React root)',
-    (await sp.locator('.sp-wrapper').count()) >= 4,
+    (await mountEditors(sp)) === 4,
+  );
+  // Sandpack adds its styles when it starts, after the ones of the site.
+  const editorLayouts = {};
+  for (const width of [700, 1400]) {
+    await sp.setViewportSize({ width, height: 900 });
+    editorLayouts[width] = await sp.evaluate(() => {
+      const [editor, preview] = ['.sp-editor', '.sp-preview'].map((selector) =>
+        document.querySelector(selector).getBoundingClientRect(),
+      );
+      return editor.top === preview.top && editor.right <= preview.left + 1;
+    });
+  }
+  check(
+    'a Sandpack editor and its preview are side by side from 700 px',
+    Object.values(editorLayouts).every(Boolean),
+    JSON.stringify(editorLayouts),
   );
   await sp.goto(`${BASE}/`, { waitUntil: 'networkidle' });
   await sp.waitForFunction(() => window.__osReady === true);
-  await sp.evaluate(() => {
-    const row = [...document.querySelectorAll('[data-log-slug]')].find(
-      (x) => x.dataset.logSlug === 'dont-blindly-use-usetransition-everywhere',
+  const spDevTools = await context.newCDPSession(sp);
+  // Opening it must not load the page again, which would close every other window
+  // and flicker. A second time, the scripts that start the editors already ran.
+  for (const time of ['first', 'second']) {
+    await sp.evaluate(() => {
+      window.__samePage = true;
+      document
+        .querySelector(
+          '[data-log-slug="dont-blindly-use-usetransition-everywhere"]',
+        )
+        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    await sp
+      .locator('[data-retro-window-id^="show:"] astro-island')
+      .first()
+      .waitFor({ state: 'attached' });
+    // Same lazy contract inside a terminal-opened window, where the scroll
+    // container is the window body rather than the document.
+    const ready = await mountEditors(sp);
+    const samePage = await sp.evaluate(() => window.__samePage === true);
+    check(
+      `terminal-opened window: Sandpack editors mount without a page load, the ${time} time`,
+      ready === 4 && samePage,
+      JSON.stringify({ ready, samePage }),
     );
-    row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-  });
-  // Same lazy contract inside a terminal-opened window, where the scroll
-  // container is the window body rather than the document.
-  await sp.waitForSelector('[data-retro-window-id^="show:"] .sandpackContainer');
-  await scrollThrough(sp);
-  await sp.waitForFunction(
-    () =>
-      document.querySelectorAll('[data-retro-window-id^="show:"] .sp-wrapper')
-        .length >= 4,
-    undefined,
-    { timeout: 60_000 },
-  );
-  check(
-    'terminal-opened window: Sandpack editors mount on scroll too',
-    (await sp
-      .locator('[data-retro-window-id^="show:"] .sp-wrapper')
-      .count()) >= 4,
-  );
+    const editorsLeft = await sp.evaluate(() => {
+      const win = document.querySelector('[data-retro-window-id^="show:"]');
+      window.__closed = new WeakRef(win);
+      win.querySelector('.retro-terminal-close').click();
+      return win.querySelectorAll('.cm-editor').length;
+    });
+    // Without the event that close() sends, the islands keep the window in memory.
+    let inMemory = true;
+    for (let i = 0; i < 20 && inMemory; i++) {
+      await sp.waitForTimeout(250);
+      await spDevTools.send('HeapProfiler.collectGarbage');
+      inMemory = await sp.evaluate(() => window.__closed.deref() !== undefined);
+    }
+    check(
+      `closing that window unmounts its editors and frees it, the ${time} time`,
+      ready === 4 && editorsLeft === 0 && !inMemory,
+      JSON.stringify({ editorsLeft, inMemory }),
+    );
+  }
   await sp.close();
 });
 
-// --- Reader mode ---
+// --- Comments: every open post has its own ---
+section('comments', async () => {
+  const commentsContext = await browser.newContext({
+    viewport: { width: 1600, height: 960 },
+  });
+  await commentsContext.addInitScript(() => {
+    localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+  });
+  // Stands in for Giscus, with what matters when several posts are open: its
+  // client uses the first .giscus on the page, and takes the height of any
+  // comments for its own.
+  await commentsContext.route('https://giscus.app/**', (route) => {
+    const url = new URL(route.request().url());
+    const isClient = url.pathname === '/client.js';
+    return route.fulfill({
+      contentType: isClient ? 'text/javascript' : 'text/html',
+      headers: { 'access-control-allow-origin': '*' },
+      body: isClient
+        ? `{
+          const script = document.currentScript;
+          const frame = document.createElement('iframe');
+          frame.className = 'giscus-frame';
+          const { term } = script.dataset;
+          frame.src = 'https://giscus.app/widget?' + new URLSearchParams({ term });
+          let box = document.querySelector('.giscus');
+          if (box) box.replaceChildren(frame);
+          else {
+            box = document.createElement('div');
+            box.className = 'giscus';
+            box.append(frame);
+            script.after(box);
+          }
+          addEventListener('message', ({ data }) => {
+            const height = data.giscus?.resizeHeight;
+            if (height) frame.style.height = height + 'px';
+          });
+        }`
+        : `<script>
+          const { length } = new URLSearchParams(location.search).get('term');
+          parent.postMessage({ giscus: { resizeHeight: 300 + length } }, '*');
+        </script>`,
+    });
+  });
+  const tab = await commentsContext.newPage();
+  await tab.goto(`${BASE}/blog/stop-using-yarn-classic`, {
+    waitUntil: 'networkidle',
+  });
+  await tab.waitForFunction(() => window.__osReady === true);
+  /** The posts whose window doesn't show their comments at their height. */
+  const wrongComments = () =>
+    tab.evaluate(() =>
+      [...document.querySelectorAll('.giscus-host')].flatMap((host) => {
+        const { giscusTerm } = host.dataset;
+        const frames = [...host.querySelectorAll('iframe')].map((frame) => [
+          new URL(frame.src).searchParams.get('term'),
+          frame.style.height,
+        ]);
+        const expected = [[giscusTerm, `${300 + giscusTerm.length}px`]];
+        return JSON.stringify(frames) === JSON.stringify(expected)
+          ? []
+          : [{ giscusTerm, frames }];
+      }),
+    );
+  for (const [i, slug] of [
+    'graphql-enums-are-unsafe',
+    'dont-blindly-use-usetransition-everywhere',
+  ].entries()) {
+    await tab.evaluate(
+      (name) =>
+        document
+          .querySelector(`[data-log-slug="${name}"]`)
+          .dispatchEvent(new MouseEvent('dblclick', { bubbles: true })),
+      slug,
+    );
+    let open;
+    let wrong;
+    const deadline = Date.now() + 15_000;
+    do {
+      await tab.waitForTimeout(200);
+      open = await tab.locator('.giscus-host').count();
+      wrong = await wrongComments();
+    } while ((open < i + 2 || wrong.length > 0) && Date.now() < deadline);
+    check(
+      `${slug} opens with its own comments, and the open posts keep theirs`,
+      open === i + 2 && wrong.length === 0,
+      JSON.stringify({ open, wrong }),
+    );
+  }
+  await commentsContext.close();
+});
+
+// --- Reader mode: its own small pages, which the worker serves ---
 section('reader mode', async () => {
   const readerContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
-  await readerContext.addCookies([
-    { name: 'retro-os', value: '0', url: BASE },
-  ]);
+  await readerContext.addCookies([READER_COOKIE]);
+  await readerContext.grantPermissions(['clipboard-read', 'clipboard-write']);
   const reader = await readerContext.newPage();
-  reader.setDefaultTimeout(90_000);
-  await reader.goto(`${BASE}/blog/graphql-enums-are-unsafe`, {
-    waitUntil: 'networkidle',
-  });
+  const requests = [];
+  reader.on('request', (request) => requests.push(request));
+  await reader.goto(`${BASE}/`, { waitUntil: 'load' });
+  const home = await reader.evaluate(() => ({
+    title: document.querySelector('h1')?.textContent,
+    posts: document.querySelectorAll('.posts a').length,
+    // The introduction comes before the posts.
+    isIntroFirst:
+      document
+        .querySelector('main p')
+        ?.compareDocumentPosition(document.querySelector('.posts')) ===
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  }));
   check(
-    'reader mode: data-reader pre-paint, terminal chrome hidden, article flows',
-    await reader.evaluate(() => {
-      const titlebar = document.querySelector('.retro-terminal-titlebar');
-      const nav = document.querySelector('nav.reader-only');
-      return (
-        document.documentElement.dataset.reader === 'true' &&
-        getComputedStyle(titlebar).display === 'none' &&
-        getComputedStyle(nav).display !== 'none' &&
-        getComputedStyle(document.querySelector('.retro-terminal-crt'))
-          .display === 'none'
-      );
-    }),
+    `reader homepage: the introduction, then all ${POST_COUNT} posts`,
+    home.title === 'Nicolas Charpentier' &&
+      home.isIntroFirst &&
+      home.posts === POST_COUNT,
+    JSON.stringify(home),
   );
-  check(
-    'reader mode: no window chrome (title bar, status bar, resize grip) is visible',
-    await reader.evaluate(() =>
-      [
-        ...document.querySelectorAll(
-          '.retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-resize',
-        ),
-      ].every((el) => !el.checkVisibility()),
-    ),
-  );
+  await reader.click('.posts a[href="/blog/graphql-enums-are-unsafe"]');
+  await reader.waitForURL('**/blog/graphql-enums-are-unsafe');
   await reader.screenshot({ path: 'docs/reader-post.png' });
-  // Reader homepage: the classic hero + git-graph post list (not the terminal).
-  await reader.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  const types = new Set(requests.map((request) => request.resourceType()));
   check(
-    // 8 VISIBLE cards, not a total-count assertion: the served document inlines
-    // only page 1 (raw-HTML check above), but by networkidle the idle prefetch
-    // may have adopted page 2's hidden group already. Full-archive discovery is
-    // the term log's job (checked above), plus sitemap/RSS/llms.txt.
-    'reader homepage: hero + branches legend + 8 visible page-1 cards',
-    await reader.evaluate(() => {
-      const hero = [...document.querySelectorAll('h1')].some((h) =>
-        h.textContent?.includes("Hi, I'm Nicolas Charpentier"),
-      );
-      const branches = document.querySelectorAll(
-        '[aria-label="Branches"] a',
-      ).length;
-      const visibleCards = document.querySelectorAll(
-        '[data-page]:not([hidden]) [data-post-card]',
-      ).length;
-      return hero && branches === 6 && visibleCards === 8;
+    'reader mode: a post has no trace of the terminal, web fonts or images',
+    (await reader.evaluate(
+      () =>
+        document.querySelector('article h1') !== null &&
+        document.querySelector('[class*="retro-terminal"]') === null,
+    )) &&
+      !types.has('font') &&
+      !types.has('image'),
+    [...types].join(', '),
+  );
+
+  const code = reader.locator('.copyable', { hasText: 'enum' }).first();
+  await code.hover();
+  await code.getByRole('button', { name: 'Copy' }).click();
+  await code.getByRole('button', { name: 'Copied' }).waitFor();
+  const copied = await reader.evaluate(() => navigator.clipboard.readText());
+  check(
+    'reader mode: Copy copies the code',
+    copied.trim() === (await code.locator('pre').textContent()).trim(),
+    `${copied.length} characters`,
+  );
+
+  await reader.click('.meta summary');
+  const lastSection = reader.locator('.meta li a').last();
+  const id = (await lastSection.getAttribute('href')).slice(1);
+  await lastSection.click();
+  await reader.waitForTimeout(300);
+  check(
+    'reader mode: Contents goes to the section',
+    await reader
+      .locator(`[id="${id}"]`)
+      .evaluate((el) => {
+      const { top } = el.getBoundingClientRect();
+      return scrollY > 0 && top >= 0 && top < innerHeight;
     }),
+    id,
   );
-  await reader.hover('[data-post-card]');
+
+  const giscus = [];
+  await reader.route('https://giscus.app/**', (route) => {
+    giscus.push(route.request().url());
+    return route.fulfill({ contentType: 'text/javascript', body: '' });
+  });
+  const counts = [];
+  for (const action of ['arrive', 'open', 'close', 'open again']) {
+    if (action !== 'arrive') await reader.click('.comments summary');
+    await reader.waitForTimeout(200);
+    counts.push(giscus.length);
+  }
   check(
-    'reader homepage: hovering a post highlights its branch thread',
-    (await reader.evaluate(() => document.querySelectorAll('.rail-hl').length)) >
-      0,
+    'reader mode: comments load once, and only when they are opened',
+    counts.join() === '0,1,1,1' &&
+      (await reader
+        .locator('script[src*="giscus"]')
+        .getAttribute('data-term')) ===
+        (await reader.locator('h1').textContent()),
+    counts.join(),
   );
-  await reader.screenshot({ path: 'docs/reader-home.png' });
+
+  // Blocks without a language have no highlighting, but the same button. The
+  // widest one is an error message.
+  await reader.goto(
+    `${BASE}/blog/wrapping-gatsbys-link-with-typescript`,
+  );
+  await reader.setViewportSize({ width: 320, height: 800 });
+  const post = await reader.evaluate(() => ({
+    blocks: document.querySelectorAll('.prose pre').length,
+    copyButtons: document.querySelectorAll('.copyable button').length,
+    // Shiki gives its blocks a tabindex, to scroll them with the keyboard.
+    unreachable: Array.from(document.querySelectorAll('.prose pre')).filter(
+      (pre) => pre.scrollWidth > pre.clientWidth && pre.tabIndex !== 0,
+    ).length,
+    headings: Array.from(
+      document.querySelectorAll('.prose :is(h2, h3, h4)'),
+      ({ id: anchor, textContent, firstElementChild: link }) =>
+        link.getAttribute('href') === `#${anchor}` &&
+        link.textContent === textContent &&
+        link.tabIndex === 0 &&
+        !link.ariaHidden,
+    ),
+  }));
   check(
-    'reader homepage: 8 posts per page, defaults to page 1',
-    await reader.evaluate(() => {
-      const visible = [...document.querySelectorAll('[data-page]')].filter(
-        (g) => !g.hidden,
-      );
-      return (
-        visible.length === 1 &&
-        Number(visible[0].dataset.page) === 1 &&
-        visible[0].querySelectorAll('[data-post-card]').length === 8 &&
-        document.querySelector('[data-page-prev]').disabled === true
-      );
-    }),
-  );
-  await reader.click('[data-page-next]');
-  // Page 2 is fetched from /partials/home-posts/2 on first show — wait for the
-  // adopted group rather than asserting synchronously after the click.
-  await reader.waitForFunction(
-    () =>
-      [...document.querySelectorAll('[data-page]')].some(
-        (g) => Number(g.dataset.page) === 2 && !g.hidden,
-      ),
-    undefined,
-    { timeout: 15_000 },
-  );
-  check(
-    'reader homepage: "older" fetches page 2 and navigates (?page=2)',
-    await reader.evaluate(() => {
-      const visible = [...document.querySelectorAll('[data-page]')].filter(
-        (g) => !g.hidden,
-      );
-      return (
-        new URL(location.href).searchParams.get('page') === '2' &&
-        visible.length === 1 &&
-        Number(visible[0].dataset.page) === 2 &&
-        visible[0].querySelectorAll('[data-post-card]').length === 8 &&
-        document.querySelector('[data-page-prev]').disabled === false
-      );
-    }),
+    'reader mode: every code block can be copied and reached with the keyboard',
+    post.blocks > 0 &&
+      post.copyButtons === post.blocks &&
+      post.unreachable === 0,
+    JSON.stringify(post),
   );
   check(
-    'reader homepage: fetched page-2 cards get the hover lane-highlight too',
-    await reader.evaluate(() => {
-      document.querySelectorAll('.rail-hl').forEach((s) =>
-        s.classList.remove('rail-hl'),
-      );
-      const card = [
-        ...document.querySelectorAll('[data-page="2"] [data-post-card]'),
-      ][0];
-      card.dispatchEvent(new MouseEvent('mouseenter'));
-      return document.querySelectorAll('.rail-hl').length > 0;
-    }),
+    'reader mode: every heading is a link to itself',
+    post.headings.length > 0 && post.headings.every(Boolean),
+    `${post.headings.length} headings`,
+  );
+
+  // With larger text, a table is wider than the page for longer.
+  await reader.goto(
+    `${BASE}/blog/adopting-fragment-masking-one-component-at-a-time`,
+  );
+  await reader.addStyleTag({ content: 'html { font-size: 200% }' });
+  const tables = [];
+  for (const width of [320, 600]) {
+    await reader.setViewportSize({ width, height: 800 });
+    tables.push(
+      ...(await reader.evaluate(() => {
+        const root = document.scrollingElement;
+        return Array.from(
+          document.querySelectorAll('.prose table'),
+          ({ parentElement: scroller }) =>
+            root.scrollWidth === root.clientWidth &&
+            scroller.scrollWidth > scroller.clientWidth &&
+            scroller.tabIndex === 0,
+        );
+      })),
+    );
+  }
+  check(
+    'reader mode: a wide table scrolls, not the page, and with the keyboard too',
+    tables.length > 0 && tables.every(Boolean),
+    tables.join(),
   );
   await reader.close();
+  await readerContext.close();
 });
 
-/** Whether the list, the indicator and the URL are all on the same page. */
-const isOnPage = (seen, expected) =>
-  seen.url === expected &&
-  seen.list === String(expected) &&
-  seen.indicator.startsWith(`page ${expected} /`);
-
-// Pages can arrive in any order, or not at all: the list, the indicator and the
-// URL have to agree on the page asked for last.
-section('reader pagination', async () => {
+// --- Every page has a version in reader mode, at the same address ---
+const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
+section('every page in reader mode', async ({ context }) => {
   const readerContext = await browser.newContext({
     viewport: { width: 1400, height: 900 },
   });
-  await readerContext.addCookies([
-    { name: 'retro-os', value: '0', url: BASE },
-  ]);
-  const tab = await readerContext.newPage();
-  let release;
-  const held = new Promise((resolve) => (release = resolve));
-  let failing = true;
-  await tab.route('**/partials/home-posts/2', async (route) => {
-    await held;
-    await route.continue();
-  });
-  await tab.route('**/partials/home-posts/4', (route) =>
-    failing ? route.abort() : route.continue(),
-  );
-  const state = async () => {
-    await tab.waitForTimeout(500);
-    return tab.evaluate(() => ({
-      url: Number(new URL(location.href).searchParams.get('page') ?? 1),
-      list: [...document.querySelectorAll('[data-page]')]
-        .filter((group) => !group.hidden)
-        .map((group) => Number(group.dataset.page))
-        .join(),
-      indicator: document
-        .querySelector('[data-page-indicator]')
-        .textContent.trim(),
-      history: history.length,
-    }));
-  };
-  await tab.goto(`${BASE}/`, { waitUntil: 'load' });
-  const start = await state();
-  await tab.click('[data-page-next]');
-  const loading = await state();
-  await tab.click('[data-page-next]');
-  const third = await state();
-  release();
-  await tab.waitForSelector('[data-page="2"]', { state: 'attached' });
-  const settled = await state();
+  await readerContext.addCookies([READER_COOKIE]);
+  const sitemap = await (
+    await context.request.get(`${BASE}/sitemap-0.xml`)
+  ).text();
+  const paths = [
+    // Not in the sitemap, because search engines don't index them.
+    '/disclaimer',
+    '/privacy-policy',
+    ...Array.from(
+      sitemap.matchAll(/<loc>([^<]+)<\/loc>/g),
+      ([, loc]) => new URL(loc).pathname,
+    ),
+  ];
+  const wrong = [];
+  for (const path of paths) {
+    const canonical = `<link rel="canonical" href="https://charpeni.com${path}">`;
+    const html = [];
+    for (const { request } of [context, readerContext]) {
+      const response = await request.get(`${BASE}${path}`, { maxRedirects: 0 });
+      html.push(response.status() === 200 ? await response.text() : '');
+    }
+    const [terminal, reader] = html;
+    if (
+      terminal.includes(READER_FOOTER) ||
+      !reader.includes(READER_FOOTER) ||
+      !terminal.includes(canonical) ||
+      !reader.includes(canonical) ||
+      !titleOf(reader) ||
+      titleOf(reader) !== titleOf(terminal)
+    ) {
+      wrong.push(path);
+    }
+  }
   check(
-    'reader homepage: a slow page does not replace the one asked for after it',
-    isOnPage(start, 1) && isOnPage(loading, 1) && isOnPage(third, 3) && isOnPage(settled, 3),
-    JSON.stringify({ loading, third, settled }),
+    'every page has a version in reader mode, with the same title and address',
+    paths.length > POST_COUNT && wrong.length === 0,
+    `${paths.length} pages; ${wrong.join('; ')}`,
   );
-  await tab.click('[data-page-next]');
-  const failed = await state();
-  failing = false;
-  await tab.click('[data-page-next]');
-  const retried = await state();
   check(
-    'reader homepage: a page that fails to load leaves the URL alone',
-    isOnPage(failed, 3) &&
-      failed.history === settled.history &&
-      isOnPage(retried, 4),
-    JSON.stringify({ failed, retried }),
+    'the sitemap has no page twice, nor the files of reader mode',
+    new Set(paths).size === paths.length &&
+      !paths.some((path) => path.startsWith('/reader')),
   );
-  await tab.close();
+  await readerContext.close();
 });
 
-section('reader deep link', async () => {
-  const readerContext = await browser.newContext({
-    viewport: { width: 1400, height: 900 },
-  });
-  await readerContext.addCookies([
-    { name: 'retro-os', value: '0', url: BASE },
-  ]);
-
-  // Deep link straight to a non-inlined page: the script must fetch the group
-  // before anything is usable.
-  const deepReader = await readerContext.newPage();
-  deepReader.setDefaultTimeout(90_000);
-  await deepReader.goto(`${BASE}/?page=3`, { waitUntil: 'networkidle' });
-  await deepReader.waitForFunction(
-    () =>
-      [...document.querySelectorAll('[data-page]')].some(
-        (g) => Number(g.dataset.page) === 3 && !g.hidden,
-      ),
-    undefined,
-    { timeout: 15_000 },
-  );
+// --- The switch between the modes works without JavaScript, both ways ---
+section('switch without JavaScript', async () => {
+  const path = '/blog/graphql-enums-are-unsafe?from=feed';
+  const plainContext = await browser.newContext({ javaScriptEnabled: false });
+  const plain = await plainContext.newPage();
+  const seen = [];
+  const look = async () =>
+    seen.push(
+      `${(await plain.locator('footer.site').count()) ? 'reader' : 'terminal'}${
+        plain.url() === `${BASE}${path}` ? '' : ` at ${plain.url()}`
+      }`,
+    );
+  await plain.goto(`${BASE}${path}`);
+  await look();
+  await plain.click('[data-reader-mode]');
+  await look();
+  await plain.reload();
+  await look();
+  await plain.click('footer.site button');
+  await look();
   check(
-    'reader homepage: deep link ?page=3 fetches and shows that page',
-    await deepReader.evaluate(() => {
-      const visible = [...document.querySelectorAll('[data-page]')].filter(
-        (g) => !g.hidden,
-      );
-      return (
-        visible.length === 1 &&
-        Number(visible[0].dataset.page) === 3 &&
-        visible[0].querySelectorAll('[data-post-card]').length === 8
-      );
-    }),
+    'without JavaScript, the switch goes to reader mode and back',
+    seen.join() === 'terminal,reader,reader,terminal',
+    seen.join(' → '),
   );
-  await deepReader.close();
+  // The asset layer answers a form at an address like this one.
+  const from404 = [];
+  for (const button of ['[data-reader-mode]', 'footer.site button']) {
+    await plain.goto(`${BASE}/missing.html`);
+    await plain.click(button);
+    const isReader = (await plain.locator('footer.site').count()) === 1;
+    from404.push(`${isReader ? 'reader' : 'terminal'} at ${plain.url()}`);
+  }
+  check(
+    'without JavaScript, the switch of a 404 goes to the home page',
+    from404.join() === `reader at ${BASE}/,terminal at ${BASE}/`,
+    from404.join(' → '),
+  );
+  await plainContext.close();
+});
+
+// --- Going back after a switch: a page from memory is not in the old mode ---
+section('back after a switch', async () => {
+  const seen = {};
+  for (const start of ['terminal', 'reader']) {
+    const backContext = await browser.newContext();
+    const tab = await backContext.newPage();
+    const setMode = (mode) =>
+      backContext.addCookies([
+        { ...READER_COOKIE, value: mode === 'reader' ? '0' : '1' },
+      ]);
+    // The headless shell keeps no page in memory, so this is only its event.
+    const comeBack = async (settled) => {
+      await Promise.all([
+        settled,
+        tab.evaluate(() => {
+          window.__sameDocument = true;
+          dispatchEvent(
+            new PageTransitionEvent('pageshow', { persisted: true }),
+          );
+        }),
+      ]);
+      return tab.evaluate(
+        () =>
+          `${document.querySelector('footer.site') ? 'reader' : 'terminal'}${window.__sameDocument ? '' : ', loaded again'}`,
+      );
+    };
+    await setMode(start);
+    await tab.goto(`${BASE}/contact`);
+    const same = await comeBack(tab.waitForTimeout(1_000));
+    await setMode(start === 'reader' ? 'terminal' : 'reader');
+    seen[start] = [
+      same,
+      await comeBack(tab.waitForEvent('load').catch(() => {})),
+    ];
+    await backContext.close();
+  }
+  check(
+    'a page from memory loads again only if the mode has changed since',
+    JSON.stringify(seen) ===
+      JSON.stringify({
+        terminal: ['terminal', 'reader, loaded again'],
+        reader: ['reader', 'terminal, loaded again'],
+      }),
+    JSON.stringify(seen),
+  );
 });
 
 // --- Switching to reader mode keeps the place in a post ---
@@ -1691,6 +1952,7 @@ section('place in reader mode', async () => {
     ['post at a heading', `/blog/${slug}#npm`, 0.2],
     ['post opened from the archive', '/', 0.4],
     ['start of a post', `/blog/${slug}`, 0],
+    ['start of a post at a heading', `/blog/${slug}#npm`, 0],
   ]) {
     const placeContext = await browser.newContext({
       viewport: { width: 1400, height: 900 },
@@ -1727,13 +1989,10 @@ section('place in reader mode', async () => {
     // The browser scrolls to its own idea of the place after the load event.
     await tab.waitForTimeout(800);
     if (path.includes('#')) keepsHash = tab.url() === `${BASE}${path}`;
-    distances[state] = await tab.evaluate(async (at) => {
-      await document.fonts.ready;
-      if (document.documentElement.dataset.reader !== 'true') return null;
+    distances[state] = await tab.evaluate((at) => {
+      if (!document.querySelector('footer.site')) return null;
       if (!at) return Math.round(scrollY);
-      const block = document.querySelectorAll('.retro-terminal-prose > *')[
-        at.index
-      ];
+      const block = document.querySelectorAll('.prose > *')[at.index];
       const { top, height } = block.getBoundingClientRect();
       return Math.round(top + height * at.progress);
     }, place);
@@ -1749,8 +2008,7 @@ section('place in reader mode', async () => {
   check(
     'switching to reader mode keeps the place in a post',
     Object.values(distances).every(
-      // Text that moves when the font arrives can be a few lines off.
-      (distance) => distance !== null && Math.abs(distance) <= 100,
+      (distance) => distance !== null && Math.abs(distance) <= 10,
     ) && keepsHash,
     `px from the same spot: ${JSON.stringify({ ...distances, keepsHash })}`,
   );
@@ -1789,16 +2047,17 @@ section('leaving the place while it loads', async () => {
     const held = new Promise((resolve) => {
       release = resolve;
     });
-    await tab.route('**/nicolas_charpentier*', async (route) => {
+    // The load event waits for the analytics.
+    await tab.route('https://insightflare.charpeni.com/**', async (route) => {
       await held;
-      await route.continue().catch(() => {});
+      await route.abort().catch(() => {});
     });
     await tab.click('[data-reader-mode]');
     // At the place, which also has the focus, but still loading.
     await tab
       .waitForFunction(
         () =>
-          document.documentElement.dataset.reader === 'true' &&
+          document.querySelector('footer.site') &&
           document.activeElement !== document.body,
         null,
         { timeout: 5_000 },
@@ -1849,6 +2108,51 @@ section('leaving the place while it loads', async () => {
   );
 });
 
+// The same before the script that goes to the place has arrived.
+section('leaving the place before the script', async () => {
+  const moved = {};
+  for (const next of ['wheel', 'contents']) {
+    const tab = await openHalfway();
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await tab.route('**/_astro/*.js', async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await tab.click('[data-reader-mode]', { noWaitAfter: true });
+    await tab.waitForFunction(isReaderPage);
+    if (next === 'wheel') {
+      await tab.mouse.move(700, 450);
+      await tab.mouse.wheel(0, 900);
+    } else {
+      await tab.click('.meta summary');
+      await tab.click('.meta a[href="#npm"]');
+    }
+    await tab.waitForTimeout(500);
+    const [to] = await tab.evaluate(scrollState);
+    release();
+    await tab.waitForLoadState('load');
+    await tab.waitForTimeout(800);
+    const [position, restoration] = await tab.evaluate(scrollState);
+    const hasScript = (await tab.locator('.copyable').count()) > 0;
+    moved[next] = { to, position, restoration, hasScript };
+    await tab.context().close();
+  }
+  check(
+    'a reader who moves on before the script arrives stays there',
+    Object.values(moved).every(
+      ({ to, position, restoration, hasScript }) =>
+        to > 0 &&
+        Math.abs(position - to) <= 100 &&
+        restoration === 'auto' &&
+        hasScript,
+    ),
+    JSON.stringify(moved),
+  );
+});
+
 // An empty response cancels the switch, like the Stop button. The place it
 // stored is no longer the right one.
 section('cancelled switch to reader mode', async () => {
@@ -1864,8 +2168,7 @@ section('cancelled switch to reader mode', async () => {
     await cancelled.waitForTimeout(300);
     const isCancelled = await cancelled.evaluate(
       () =>
-        document.documentElement.dataset.reader !== 'true' &&
-        location.hash === '#npm',
+        !document.querySelector('footer.site') && location.hash === '#npm',
     );
     if (next === 'a later visit') {
       await cancelled.goto(`${BASE}${longPost}?from=bookmark`);
@@ -1874,9 +2177,7 @@ section('cancelled switch to reader mode', async () => {
         el.scrollTop = 0;
       });
       await cancelled.click('[data-reader-mode]');
-      await cancelled.waitForFunction(
-        () => document.documentElement.dataset.reader === 'true',
-      );
+      await cancelled.waitForFunction(isReaderPage);
     }
     await cancelled.waitForTimeout(800);
     landings[next] = isCancelled && (await cancelled.evaluate(scrollState));
@@ -1895,16 +2196,15 @@ for (const colorScheme of ['light', 'dark']) {
   section(`contrast in ${colorScheme} mode`, async () => {
     const contrastIssues = [];
     const contrastContext = await browser.newContext({ colorScheme });
-    await contrastContext.addCookies([
-      { name: 'retro-os', value: '0', url: BASE },
-    ]);
+    await contrastContext.addCookies([READER_COOKIE]);
     const contrastPage = await contrastContext.newPage();
     // Each page, with the content it is here for.
     for (const [path, ...contents] of [
       ['/', 'main h2', 'main time'],
-      ['/tags/react', 'main h2', 'main time'],
+      ['/tags/react', 'main h1', 'main time'],
       ['/contributions', 'main h2'],
-      ['/contact', 'h2.prose'],
+      ['/contact', 'main h1'],
+      ['/definitely-not-a-page', 'main h1'],
       [
         '/blog/protecting-against-compromised-packages-with-minimum-release-age',
         '.callout a',
@@ -1930,14 +2230,9 @@ for (const colorScheme of ['light', 'dark']) {
         '.lockfile-vis',
       ],
     ]) {
-      const response = await contrastPage.goto(`${BASE}${path}`);
-      if (!response.ok()) {
-        contrastIssues.push(`${path}: HTTP ${response.status()}`);
-      }
-      for (const content of contents) {
-        const shown = contrastPage
-          .locator(`html[data-reader] ${content}`)
-          .filter({ visible: true });
+      await contrastPage.goto(`${BASE}${path}`);
+      for (const content of ['footer.site', ...contents]) {
+        const shown = contrastPage.locator(content).filter({ visible: true });
         if ((await shown.count()) === 0) {
           contrastIssues.push(`${path}: no ${content} in reader mode`);
         }
@@ -1965,6 +2260,38 @@ for (const colorScheme of ['light', 'dark']) {
   });
 }
 
+// --- Diagrams: each branch has its color, in both modes ---
+section('diagrams', async ({ context }) => {
+  const readerContext = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  await readerContext.addCookies([READER_COOKIE]);
+  const colors = {};
+  for (const [mode, from] of Object.entries({ terminal: context, reader: readerContext })) {
+    const diagram = await from.newPage();
+    await diagram.goto(
+      `${BASE}/blog/graphite-the-end-of-mammoth-pull-requests-my-experience`,
+    );
+    colors[mode] = await diagram.evaluate(() => [
+      ...new Set(
+        Array.from(
+          document.querySelectorAll('.mermaid-diagram .arrow'),
+          (arrow) => getComputedStyle(arrow).stroke,
+        ),
+      ),
+    ]);
+    await diagram.close();
+  }
+  check(
+    'every branch of a diagram has its own color, in both modes',
+    Object.values(colors).every(
+      (strokes) => strokes.length === 4 && !strokes.includes('none'),
+    ),
+    JSON.stringify(colors),
+  );
+  await readerContext.close();
+});
+
 // --- Images in posts: the space they get has the shape of the file ---
 section('images', async ({ context }) => {
   // They load when the reader gets near them. In any other shape, the text below
@@ -1979,13 +2306,15 @@ section('images', async ({ context }) => {
       'utf8',
     );
     if (!source.includes('<Image')) continue;
-    await imagePage.goto(`${BASE}/blog/${slug}`, {
-      waitUntil: 'domcontentloaded',
-    });
     for (const mode of ['terminal', 'reader']) {
-      const boxes = await imagePage.evaluate((isReader) => {
-        document.documentElement.toggleAttribute('data-reader', isReader);
-        return Array.from(
+      await context.addCookies([
+        { ...READER_COOKIE, value: mode === 'reader' ? '0' : '1' },
+      ]);
+      await imagePage.goto(`${BASE}/blog/${slug}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      const boxes = await imagePage.evaluate(() =>
+        Array.from(
           document.querySelectorAll('.prose img[src^="/static/"]'),
           (img) => {
             // Not getBoundingClientRect(): the window is still scaling up.
@@ -1996,8 +2325,8 @@ section('images', async ({ context }) => {
               height: Number.parseFloat(height),
             };
           },
-        );
-      }, mode === 'reader');
+        ),
+      );
       if (boxes.length === 0) wrongShapes.push(`${slug}: no images`);
       for (const { src, width, height } of boxes) {
         const file = imageSize(
@@ -2129,7 +2458,7 @@ section('printing', async ({ context }) => {
       return {
         chrome: [
           ...document.querySelectorAll(
-            '.retro-terminal-wallpaper, .retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-copy-mobile, .copy-code-button',
+            '.retro-terminal-wallpaper, .retro-terminal-profile, .retro-terminal-footer, .retro-terminal-titlebar, .retro-terminal-status, .retro-terminal-show-actions, .copy-code-button',
           ),
         ]
           .filter((el) => el.checkVisibility())
@@ -2161,6 +2490,94 @@ section('printing', async ({ context }) => {
   await print.close();
 });
 
+// --- Live code editors in the phone layout: the preview is below the code ---
+section('phone editors', async () => {
+  const wrong = [];
+  for (const [width, height] of [
+    [390, 844],
+    [667, 375],
+  ]) {
+    const phoneContext = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const phone = await phoneContext.newPage();
+    await phone.goto(`${BASE}/blog/dont-blindly-use-usetransition-everywhere`);
+    const editors = phone.locator('.sandpackContainer:not(.sandpackContainer *)');
+    for (const [index, editor] of (await editors.all()).entries()) {
+      await editor.scrollIntoViewIfNeeded();
+      const frame = editor.locator('.sp-preview iframe');
+      await frame.waitFor({ state: 'attached' });
+      const code = await editor.locator('.sp-code-editor').boundingBox();
+      // The frame is never 0 px high, the box that cuts it off can be.
+      const preview = await editor.locator('.sp-preview').boundingBox();
+      const shown = preview && (await frame.isVisible()) ? preview.height : 0;
+      const gap = preview ? preview.y - code.y - code.height : 0;
+      // On a short screen, some of the page stays in reach to scroll it.
+      if (shown < 200 || shown > height * 0.75 || gap < -1) {
+        wrong.push(
+          `${width}px, editor ${index + 1}: ${Math.round(shown)}px high, ${Math.round(gap)}px below the code`,
+        );
+      }
+    }
+    if ((await editors.count()) === 0) wrong.push(`${width}px: no editors`);
+    await phoneContext.close();
+  }
+  check(
+    'on phones, the previews of the live code editors are visible below the code',
+    wrong.length === 0,
+    wrong.join(', '),
+  );
+});
+
+// --- The footer of the phone layout, which shows when no window is open ---
+section('phone footer', async () => {
+  const uneven = [];
+  for (const [width, height, rows] of [
+    [360, 740, 2],
+    [390, 844, 2],
+    [844, 390, 1],
+  ]) {
+    const phoneContext = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const phone = await phoneContext.newPage();
+    await phone.goto(`${BASE}/`);
+    await phone.waitForFunction(() => window.__osReady === true);
+    await phone.click('.retro-terminal-window--active .retro-terminal-close');
+    await phone.locator('.retro-terminal-footer').waitFor();
+    const links = await phone.$$eval('.retro-terminal-footer-links a', (all) =>
+      all.map((link) => {
+        const box = link.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(link);
+        return {
+          top: Math.round(box.top),
+          width: Math.round(box.width),
+          space: Math.round((box.width - text.getBoundingClientRect().width) / 2),
+        };
+      }),
+    );
+    if (
+      links.length !== 4 ||
+      new Set(links.map((link) => link.top)).size !== rows ||
+      new Set(links.map((link) => link.width)).size !== 1 ||
+      links.some((link) => link.space < 8)
+    ) {
+      uneven.push(`${width}px: ${JSON.stringify(links)}`);
+    }
+    await phoneContext.close();
+  }
+  check(
+    'on phones, the links of the footer have the same width, with room for the text',
+    uneven.length === 0,
+    uneven.join(', '),
+  );
+});
+
 // --- The Copy button of the phone layout ---
 section('phone copy', async ({ context }) => {
   const phone = await context.newPage();
@@ -2169,11 +2586,11 @@ section('phone copy', async ({ context }) => {
     waitUntil: 'networkidle',
   });
   await phone.waitForFunction(() => window.__osReady === true);
-  const copy = phone.locator('.retro-terminal-copy-mobile');
+  const copy = phone.locator('[data-copy-markdown]');
   // The button, and the hint in the status bar.
   const labels = () =>
     phone.evaluate(() =>
-      ['.retro-terminal-copy-mobile', '[data-show-status-hint]']
+      ['[data-copy-markdown]', '[data-show-status-hint]']
         .map((selector) => document.querySelector(selector).textContent.trim())
         .join(' / '),
     );
@@ -2182,7 +2599,7 @@ section('phone copy', async ({ context }) => {
     await phone
       .waitForFunction(
         () =>
-          document.querySelector('.retro-terminal-copy-mobile').textContent ===
+          document.querySelector('[data-copy-markdown]').textContent ===
           'Copied',
         null,
         { timeout: 5_000 },
@@ -2208,26 +2625,111 @@ section('phone copy', async ({ context }) => {
   await phone.close();
 });
 
+// --- The Reader button of the phone layout ---
+section('phone reader button', async ({ context }) => {
+  const slug = 'graphql-enums-are-unsafe';
+  const toReader = {};
+  let cutOff;
+  for (const javaScriptEnabled of [true, false]) {
+    const phoneContext = await browser.newContext({
+      viewport: { width: 320, height: 700 },
+      reducedMotion: 'reduce',
+      javaScriptEnabled,
+    });
+    const phone = await phoneContext.newPage();
+    // With JavaScript, from a post opened in the page: its header is not the
+    // one that comes with the document.
+    await phone.goto(`${BASE}/${javaScriptEnabled ? '' : `blog/${slug}`}`);
+    if (javaScriptEnabled) {
+      await phone.waitForFunction(() => window.__osReady === true);
+      await phone.click(`[data-log-index][href="/blog/${slug}"]`);
+    }
+    const button = phone.locator('.retro-terminal-show-actions [value="reader"]');
+    await button.waitFor();
+    const { x, width, height } = await button.boundingBox();
+    const floating = await phone.locator('.retro-terminal-exit').isVisible();
+    await Promise.all([phone.waitForEvent('load'), button.click()]);
+    toReader[javaScriptEnabled ? 'with' : 'without'] =
+      !floating &&
+      x + width <= 320 &&
+      width >= 44 &&
+      height >= 44 &&
+      new URL(phone.url()).pathname === `/blog/${slug}` &&
+      (await phone.locator('footer.site').count()) === 1;
+    if (!javaScriptEnabled) {
+      // With an address that is longer than the screen is wide.
+      await phoneContext.clearCookies();
+      await phone.goto(`${BASE}/blog/testing-typescript-types-part-2`);
+      cutOff = await phone.$$eval('.retro-terminal-prose :is(p, li)', (blocks) =>
+          blocks
+            .filter((block) => {
+              // The box of a block ends at the screen, its text may not.
+              const text = document.createRange();
+              text.selectNodeContents(block);
+            return [...text.getClientRects()].some(({ right }) => right > innerWidth);
+            })
+            .map((block) => block.textContent.trim().slice(0, 60)),
+      );
+    }
+    await phoneContext.close();
+  }
+  const wide = await context.newPage();
+  await wide.goto(`${BASE}/blog/${slug}`);
+  const onDesktop = await wide.locator('.retro-terminal-show-actions').isVisible();
+  await wide.close();
+  check(
+    'a post on a phone has one button to reader mode, with and without JavaScript',
+    toReader.with && toReader.without && !onDesktop,
+    JSON.stringify({ ...toReader, onDesktop }),
+  );
+  check(
+    'without JavaScript, a post fits the narrowest phones',
+    cutOff.length === 0,
+    cutOff.join(', '),
+  );
+});
+
 // --- Legacy ?retro=1 clears reader cookie ---
 section('legacy URL', async () => {
   const legacyContext = await browser.newContext();
-  await legacyContext.addCookies([
-    { name: 'retro-os', value: '0', url: BASE },
-  ]);
+  await legacyContext.addCookies([READER_COOKIE]);
   const legacy = await legacyContext.newPage();
-  legacy.setDefaultTimeout(90_000);
-  await legacy.goto(`${BASE}/?retro=1`, { waitUntil: 'domcontentloaded' });
+  await legacy.goto(`${BASE}/tags/react?retro=1&from=feed`);
   check(
     'legacy ?retro=1 restores terminal mode and strips the param',
-    (await legacy.evaluate(
-      () => document.documentElement.dataset.reader,
-    )) === undefined &&
-      !legacy.url().includes('retro=') &&
+    !(await legacy.evaluate(isReaderPage)) &&
+      legacy.url() === `${BASE}/tags/react?from=feed` &&
       (await legacyContext.cookies()).some(
         (c) => c.name === 'retro-os' && c.value === '1',
       ),
+    legacy.url(),
   );
-  await legacy.close();
+  await legacyContext.close();
+});
+
+// --- Spaces before links: the build removes a line break before a tag ---
+section('spaces before links', async () => {
+  const glued = [];
+  for (const path of [
+    '/',
+    '/contact',
+    '/contributions',
+    '/disclaimer',
+    '/privacy-policy',
+    '/nope',
+  ]) {
+    for (const cookie of ['retro-os=1', 'retro-os=0']) {
+      const html = await (await fetch(`${BASE}${path}`, { headers: { cookie } })).text();
+      for (const [match] of html.matchAll(/[\p{L}\p{N}.,:!?]+<a\b[^>]*>[^\s<][^<]*/gu)) {
+        glued.push(`${path}: ${match.replace(/<[^>]*>/, '|')}`);
+      }
+    }
+  }
+  check(
+    'text has a space before a link, in both modes',
+    glued.length === 0,
+    glued.join(', '),
+  );
 });
 
 // --- Root favicon: clients that never read the HTML ask for /favicon.ico ---
@@ -2347,17 +2849,17 @@ section('HTTP', async ({ context }) => {
   );
   const contact = await page.request.get(`${BASE}/contact`);
   const contactPage = await page.evaluate((html) => {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const main = doc.querySelector('main');
-    return {
-      textLength: main?.textContent.replaceAll(/\s+/g, ' ').trim().length,
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const main = doc.querySelector('[role="main"]');
+      return {
+        textLength: main?.textContent.replaceAll(/\s+/g, ' ').trim().length,
       email: main?.querySelector('a[href="mailto:blog@nicolascharpentier.com"]')
         ?.textContent,
-      types: Array.from(
-        doc.querySelectorAll('script[type="application/ld+json"]'),
-        (script) => JSON.parse(script.textContent)['@type'],
-      ),
-    };
+        types: Array.from(
+          doc.querySelectorAll('script[type="application/ld+json"]'),
+          (script) => JSON.parse(script.textContent)['@type'],
+        ),
+      };
   }, await contact.text());
   check(
     '/contact is served with its text, its email link and ContactPage JSON-LD',
@@ -2371,22 +2873,32 @@ section('HTTP', async ({ context }) => {
   // --- Accept: text/markdown content negotiation (src/worker.ts) ---
   // Needs the worker in front of the pages: `pnpm preview` or a deployment, not
   // `astro dev`. Never skipped, or losing the worker would go unnoticed.
-  const negotiate = async (path, accept, { method = 'GET', headers } = {}) => {
+  const negotiate = async (
+    path,
+    accept,
+    { method = 'GET', headers, form } = {},
+  ) => {
     const response = await page.request.fetch(`${BASE}${path}`, {
       method,
+      form,
       headers: { accept, ...headers },
       maxRedirects: 0,
     });
     const header = (name) => response.headers()[name] ?? '';
     const type = header('content-type').split(';')[0];
     // A cache could give one client the format of another without it.
-    const varies = header('vary')
-      .split(',')
-      .some((name) => name.trim().toLowerCase() === 'accept');
+    const variesBy = (name) =>
+      header('vary')
+        .split(',')
+        .some((varied) => varied.trim().toLowerCase() === name);
+    const varies = variesBy('accept');
     return {
       result: `${response.status()} ${type}`,
       negotiated: `${response.status()} ${type}${varies ? '' : ', no Vary: Accept'}`,
       varies,
+      variesByCookie: variesBy('cookie'),
+      cacheControl: header('cache-control'),
+      cookie: header('set-cookie').split(';')[0],
       redirect: header('location') && new URL(header('location'), response.url()).href,
       // The site's headers, from public/_headers.
       secure: header('content-security-policy').includes("default-src 'self'"),
@@ -2463,7 +2975,11 @@ section('HTTP', async ({ context }) => {
     if (
       negotiated !== '404 text/html' ||
       !secure ||
-      !body.includes('data-retro-window-id="not-found"')
+      !body.includes('data-retro-window-id="not-found"') ||
+      // Where to look next, also for AI agents.
+      !['/llms.txt', '/sitemap-index.xml'].every((link) =>
+        body.includes(`href="${link}"`),
+      )
     ) {
       missingHtml.push(`${path}: ${negotiated}, ${body.length} bytes`);
     }
@@ -2530,6 +3046,111 @@ section('HTTP', async ({ context }) => {
     writes.length === 0,
     writes.join('; '),
   );
+  // Reader mode has the same address as the terminal, but its own page there.
+  {
+    const ask = (path, accept = browserAccept, headers = {}) =>
+      negotiate(path, accept, {
+        headers: { cookie: 'theme=dark; retro-os=0', ...headers },
+      });
+    const wrong = [];
+    for (const [path, accept, result, isReader] of [
+      [mdPost, browserAccept, '200 text/html', true],
+      ['/', '*/*', '200 text/html', true],
+      ['/definitely-not-a-page', browserAccept, '404 text/html', true],
+      // The page behind that one.
+      ['/not-found', browserAccept, '404 text/html', true],
+      ['/not-foundindex-html', browserAccept, '404 text/html', true],
+      ['/missing.html', browserAccept, '404 text/html', true],
+      [mdPost, 'text/markdown', '200 text/markdown', false],
+      [`${mdPost}.md`, browserAccept, '200 text/markdown', false],
+      [`${mdPost}/content`, browserAccept, '200 text/html', false],
+      ['/partials/legal-contact', browserAccept, '200 text/html', false],
+      ['/blog/rss.xml', browserAccept, '200 application/xml', false],
+    ]) {
+      const got = await ask(path, accept);
+      if (got.result !== result || got.body.includes(READER_FOOTER) !== isReader) {
+        wrong.push(`${path} (${accept}): ${got.result}`);
+      }
+    }
+    check(
+      'the reader cookie changes the pages, and nothing else',
+      wrong.length === 0,
+      wrong.join('; '),
+    );
+
+    const readerPost = await ask(mdPost, '*/*');
+    const readerRevisit = await ask(mdPost, '*/*', {
+      'if-none-match': readerPost.etag,
+    });
+    const toReader = await ask(mdPost, '*/*', {
+      'if-none-match': firstVisit.etag,
+    });
+    const toTerminal = await negotiate(mdPost, '*/*', {
+      headers: { 'if-none-match': readerPost.etag },
+    });
+    check(
+      'a cache never gives a visitor the page of the other mode',
+      [firstVisit, revisit, readerPost, readerRevisit].every(
+        ({ variesByCookie }) => variesByCookie,
+      ) &&
+        readerPost.cacheControl.startsWith('private') &&
+        readerPost.secure &&
+        readerRevisit.result.startsWith('304 ') &&
+        toReader.body === readerPost.body &&
+        toTerminal.body === firstVisit.body,
+      `${readerPost.cacheControl}; ${readerRevisit.result}; ${toReader.result}; ${toTerminal.result}`,
+    );
+
+    const switches = [];
+    for (const [path, options, expected] of [
+      [mdPost, { form: { mode: 'reader' } }, '303 retro-os=0'],
+      ['/contact', { form: { mode: 'terminal' } }, '303 retro-os=1'],
+      ['/?retro=1', {}, '303 retro-os=1'],
+      // Not a mode, or not a page.
+      [mdPost, { form: { mode: 'other' } }, '405'],
+      ['/blog/rss.xml', { form: { mode: 'reader' } }, '405'],
+      [`${mdPost}/content`, { form: { mode: 'reader' } }, '405'],
+      ['/blog/rss.xml?retro=1', {}, '200'],
+      ['/blog/rss%2exml?retro=1', {}, '307'],
+      [`${mdPost}/content/?retro=1`, {}, '307'],
+      [`${mdPost}//content?retro=1`, {}, '307'],
+      [`${mdPost}?retro=1`, { form: { other: '' } }, '405'],
+    ]) {
+      const { result, cookie } = await negotiate(path, browserAccept, {
+        method: options.form ? 'POST' : 'GET',
+        ...options,
+      });
+      const actual = `${result.split(' ')[0]} ${cookie}`.trim();
+      if (actual !== expected) switches.push(`${path}: ${actual}`);
+    }
+    check(
+      'only the pages can switch the mode',
+      switches.length === 0,
+      switches.join('; '),
+    );
+
+    const inner = [];
+    for (const [path, target] of [
+      ['/reader', '/'],
+      ['/reader/', '/'],
+      [`/reader${mdPost}?from=feed`, `${mdPost}?from=feed`],
+      ['/reader//example.com', '//example.com'],
+    ]) {
+      for (const { result, redirect } of [
+        await negotiate(path, browserAccept),
+        await ask(path),
+      ]) {
+        if (!result.startsWith('308 ') || redirect !== `${BASE}${target}`) {
+          inner.push(`${path}: ${result} ${redirect}`);
+        }
+      }
+    }
+    check(
+      'the files of reader mode redirect to the address of the page',
+      inner.length === 0,
+      inner.join('; '),
+    );
+  }
   const prs = await negotiate('/api/latestPrs', 'text/markdown');
   check(
     // 502 is its documented answer when the feed is down.
@@ -2560,9 +3181,9 @@ section('short viewport', async ({ context }) => {
       const all = [...win.querySelectorAll('[data-log-index]')];
       const visible = all.filter(
         (row) => {
-          const { y, height } = row.getBoundingClientRect();
-          const clip = scroller.getBoundingClientRect();
-          return y >= clip.top - 1 && y + height <= clip.bottom + 1;
+        const { y, height } = row.getBoundingClientRect();
+        const clip = scroller.getBoundingClientRect();
+        return y >= clip.top - 1 && y + height <= clip.bottom + 1;
         },
       );
       return {
@@ -2905,19 +3526,6 @@ section('wallpaper', async () => {
       );
     }),
   );
-  await wallpaperContext.addCookies([
-    { name: 'retro-os', value: '0', url: BASE },
-  ]);
-  await wallpaper.reload({ waitUntil: 'networkidle' });
-  await wallpaper.setViewportSize({ width: 1000, height: 700 });
-  check(
-    'wallpaper: never painted in reader mode',
-    await wallpaper.evaluate(
-      () =>
-        document.documentElement.dataset.reader === 'true' &&
-        window.__paints.length === 0,
-    ),
-  );
   await wallpaperContext.close();
 });
 
@@ -2931,24 +3539,26 @@ if (unknown.length > 0) {
 // The longest first, so that none of them starts last. This only balances the
 // shards: a section that is missing here runs after these.
 const LONGEST = [
-  'deep link',
-  'heading links',
-  'leaving the place while it loads',
   'place in reader mode',
-  'contrast in dark mode',
-  'contrast in light mode',
-  'double tap on a wide screen',
-  'double tap',
+  'deep link',
+  'leaving the place while it loads',
+  'heading links',
   'browser resize',
-  'wallpaper',
-  'tap',
+  'without JavaScript',
+  'double tap',
   'images',
   'phone copy',
   'Sandpack',
-  'reader pagination',
+  'wallpaper',
+  'leaving the place before the script',
+  'tap',
+  'contrast in dark mode',
+  'contrast in light mode',
   'cancelled switch to reader mode',
-  'desktop home',
+  'double tap on a wide screen',
   'Enter',
+  'phone editors',
+  'desktop home',
 ];
 const rank = ({ name }) => (LONGEST.indexOf(name) + 1 || Infinity);
 const [index, count] = shard?.split('/').map(Number) ?? [1, 1];

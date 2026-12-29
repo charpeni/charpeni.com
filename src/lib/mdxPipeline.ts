@@ -192,8 +192,10 @@ function normalizeInlineTwoslashQueries() {
     preprocess(code: string, options: ShikiTransformerOptions) {
       if (!isTwoslash(options)) return;
 
+      // `[^\S\r\n]` is `\s` without CR and LF. With `\s`, a query on the next
+      // line moved from the code it points at to the declared name.
       return code.replaceAll(
-        /^(\s*(?:const|let|var|type|function|class|enum)\s+([\w$]+).*?)\s+\/\/\s*\^\?(.*)$/gm,
+        /^([^\S\r\n]*(?:const|let|var|type|function|class|enum)[^\S\r\n]+([\w$]+).*?)[^\S\r\n]+\/\/[^\S\r\n]*\^\?(.*)$/gm,
         (
           line,
           statement: string,
@@ -209,6 +211,65 @@ function normalizeInlineTwoslashQueries() {
     },
   };
 }
+
+const readerRole = (role: string, scope: string[]) => ({
+  scope,
+  settings: { foreground: `var(--code-${role})` },
+});
+
+/**
+ * Reader mode colors a few roles and leaves the rest as text, so that a color
+ * points at something: comments, strings, constants, and names where they are
+ * defined. src/styles/reader.css has the colors.
+ */
+const READER_THEME = {
+  name: 'reader',
+  type: 'light' as const,
+  settings: [
+    { settings: { foreground: 'var(--code-text)' } },
+    readerRole('comment', ['comment', 'punctuation.definition.comment']),
+    readerRole('string', ['string', 'punctuation.definition.string']),
+    // Keys and bare words of YAML, JSON and TOML are strings to the grammar.
+    readerRole('text', [
+      'entity.name.tag.yaml',
+      'string.unquoted',
+      'support.type.property-name',
+      'support.type.property-name punctuation',
+    ]),
+    readerRole('constant', [
+      'constant.numeric',
+      'constant.language',
+      'constant.character.escape',
+      'keyword.other.unit',
+    ]),
+    readerRole('definition', [
+      'meta.definition entity.name.function',
+      'meta.definition.variable variable.other.constant',
+      'entity.name.type.class',
+      'entity.name.type.interface',
+      'entity.name.type.alias',
+      'entity.name.type.enum',
+      'entity.name.fragment.graphql',
+      'meta.selectionset.graphql entity.name.function',
+      'support.type.graphql',
+    ]),
+    readerRole('inserted', ['markup.inserted']),
+    readerRole('deleted', ['markup.deleted']),
+  ],
+};
+
+/** The role of a token as a class, instead of one more color in its style. */
+const transformerReaderRoles = {
+  name: 'reader-roles',
+  span(node: { properties: Record<string, unknown> }) {
+    const style = String(node.properties.style ?? '');
+    const [declaration, role] =
+      style.match(/;?--shiki-reader:var\(--code-(\w+)\)/) ?? [];
+    if (!declaration) return;
+    node.properties.style = style.replace(declaration, '');
+    if (role !== 'text') node.properties.class = `code-${role}`;
+  },
+};
 
 export const rehypePlugins = [
   rehypeMermaid,
@@ -234,6 +295,7 @@ export const rehypePlugins = [
       themes: {
         light: 'github-light',
         dark: 'dark-plus',
+        reader: READER_THEME,
       },
       defaultColor: 'dark',
       // Load common grammars up front and resolve new fence languages on demand.
@@ -252,6 +314,7 @@ export const rehypePlugins = [
       ],
       lazy: true,
       transformers: [
+        transformerReaderRoles,
         ...transformerTwoslashCopySource(),
         normalizeInlineTwoslashQueries(),
         transformerTwoslash({
