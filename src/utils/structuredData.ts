@@ -57,7 +57,7 @@ export function personLd() {
       'https://github.com/charpeni',
       'https://x.com/charpeni_',
       'https://bsky.app/profile/charpeni.bsky.social',
-      'https://www.linkedin.com/in/nicolas-charpentier-8a2b8a104/',
+      'https://www.linkedin.com/in/charpeni/',
     ],
   };
 }

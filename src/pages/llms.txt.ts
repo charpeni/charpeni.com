@@ -115,7 +115,7 @@ ${postLinks}
 - ${link('Contact page', `${SITE_URL}/contact`)}
 - ${link('Open source contributions timeline', `${SITE_URL}/contributions`)}
 - ${link('GitHub', 'https://github.com/charpeni')}
-- ${link('LinkedIn', 'https://www.linkedin.com/in/nicolas-charpentier-8a2b8a104/')}
+- ${link('LinkedIn', 'https://www.linkedin.com/in/charpeni/')}
 - ${link('Twitter/X', 'https://x.com/charpeni_')}
 - ${link('Bluesky', 'https://bsky.app/profile/charpeni.bsky.social')}
 - ${link('Email', 'mailto:blog@nicolascharpentier.com')}: blog@nicolascharpentier.com
