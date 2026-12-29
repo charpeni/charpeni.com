@@ -53,7 +53,7 @@ import {
 import { savePlace } from '@/scripts/readingPlace';
 import { idFromHash, parsePostLink } from '@/utils/postLinks';
 
-import type { LatestPr } from '@/pages/api/latestPrs';
+import type { LatestPrs } from '@/pages/api/latestPrs';
 import type { TermPost } from '@/utils/postMeta';
 import type { LegalWindowVariant, TermInsets, WinGeom } from '@/utils/retro';
 
@@ -1163,7 +1163,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const list = body.querySelector('.retro-terminal-prs-list');
     fetch('/api/latestPrs')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('bad'))))
-      .then((data: { prs: LatestPr[] }) => {
+      .then((data: LatestPrs) => {
         if (!list) return;
         list.innerHTML = '';
         for (const pr of data.prs) {

@@ -3,7 +3,7 @@
  * of posts.
  *
  * A small whitelist of "branch tags" represents continuous threads of
- * work in the archive (e.g. `testing`, `dependencies`). Posts carrying
+ * work in the archive (e.g. `testing`, `tooling`). Posts carrying
  * a branch tag sit on that branch's side lane, mirroring how `git log
  * --graph` draws topic-branch commits. The branch sprouts from main at
  * its oldest post (the "branch-creation commit") and merges back into
