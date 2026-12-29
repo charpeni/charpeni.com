@@ -1385,7 +1385,7 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
 {
   const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
   const distances = {};
-  let afterTab;
+  const tabStops = {};
   let keepsHash;
   for (const [state, path, share] of [
     ['post', `/blog/${slug}`, 0.6],
@@ -1438,10 +1438,12 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
       const { top, height } = block.getBoundingClientRect();
       return Math.round(top + height * at.progress);
     }, place);
-    if (state === 'post') {
+    if (state === 'post' || state === 'post at a heading') {
+      const from = await tab.evaluate(() => Math.round(scrollY));
       await tab.keyboard.press('Tab');
       await tab.waitForTimeout(600);
-      afterTab = await tab.evaluate(() => Math.round(scrollY));
+      const to = await tab.evaluate(() => Math.round(scrollY));
+      tabStops[state] = { from, to };
     }
     await placeContext.close();
   }
@@ -1455,9 +1457,12 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
   );
   check(
     'after that switch, the Tab key continues from there',
-    // Not from the first button of the page, which is at the top.
-    afterTab > 900,
-    `${afterTab}px down the page`,
+    // Within a screen, and not from the first button of the page, nor from the
+    // heading. It can go up a bit, to the Copy button of the code in view.
+    Object.values(tabStops).every(
+      ({ from, to }) => from > 900 && Math.abs(to - from) < 900,
+    ),
+    JSON.stringify(tabStops),
   );
 }
 {

@@ -40,6 +40,12 @@ export function restorePlace() {
   const el = blocksOf(document)[place.block];
   if (!el) return;
 
+  // To give it the focus. A passage isn't a control, so it has no focus ring.
+  if (!el.hasAttribute('tabindex')) {
+    el.tabIndex = -1;
+    el.style.outline = 'none';
+  }
+
   // Until the reader does something. The position can't tell, because browsers
   // change it too when the page gets shorter while it loads.
   let hasMovedOn = false;
@@ -60,6 +66,9 @@ export function restorePlace() {
       // The page scrolls smoothly by default.
       behavior: 'instant',
     });
+    // The Tab key continues from here. Otherwise it goes to the first button of
+    // the page, and scrolls back up to it.
+    el.focus({ preventScroll: true });
   };
   goToPlace();
   // The text still moves, because reader mode's own font arrives later. The
@@ -69,20 +78,11 @@ export function restorePlace() {
   style.overflowAnchor = 'none';
   void document.fonts.ready.then(goToPlace);
 
-  // The Tab key continues from here. Otherwise it goes to the first button of
-  // the page, and scrolls back up to it. A passage isn't a control, so it
-  // doesn't get a focus ring.
-  if (!el.hasAttribute('tabindex')) {
-    el.tabIndex = -1;
-    el.style.outline = 'none';
-  }
-  el.focus({ preventScroll: true });
-
   // Right after the load event, Chrome and Safari scroll to where the previous
-  // page was, the top, and Safari also to a heading in the address. The setting
-  // stops the first, and going to the place again undoes the second. It is part
-  // of the history entry, so it is only on for that moment, when no other entry
-  // can get it.
+  // page was, the top, and Safari also goes to a heading in the address. The
+  // setting stops the first, and going to the place again undoes the second. It
+  // is part of the history entry, so it is only on for that moment, when no
+  // other entry can get it.
   window.addEventListener('load', () => {
     history.scrollRestoration = 'manual';
     setTimeout(() => {
