@@ -48,7 +48,8 @@ function check(name, condition, detail = '') {
 // Most of the time goes to waiting for animations and timers, so the sections
 // run side by side. Each one gets its own browser, because all the pages of one
 // share its clipboard: a section can't rely on another one, nor disturb it. And
-// one that failed or hangs is really over once its browser is closed.
+// one that failed or hangs is really over once its browser is closed, as long
+// as it makes its requests through that browser too, not with `fetch`.
 // The live site gets one section at a time: many requests at once can fail.
 const isLocal = ['localhost', '127.0.0.1'].includes(new URL(BASE).hostname);
 // Locally a section keeps about one core busy, and the server needs one too.
@@ -2390,7 +2391,7 @@ section('lockfile figure', async ({ context }) => {
 // --- Animated images in posts: every file the browser can pick is animated ---
 // A resized copy with only the first frame turns a recording into a picture.
 // Banners count too, and so does the page that fills a window of the terminal.
-section('animated images', async () => {
+section('animated images', async ({ context: { request } }) => {
   const animatedImages = new Set();
   const lostAnimations = [];
   for (const slug of slugs) {
@@ -2407,7 +2408,7 @@ section('animated images', async () => {
       if (!(await isAnimatedImage(file))) continue;
       animatedImages.add(image);
       for (const path of [`/blog/${slug}`, `/blog/${slug}/content`]) {
-        const html = await (await fetch(`${BASE}${path}`)).text();
+        const html = await (await request.get(`${BASE}${path}`)).text();
         const tags = (html.match(/<img[^>]*>/g) ?? []).filter(
           (tag) => tag.match(/ src="([^"?]*)/)?.[1] === image,
         );
@@ -2419,9 +2420,8 @@ section('animated images', async () => {
             .filter(Boolean),
         );
         for (const url of new Set([image, ...offered])) {
-          const served = await fetch(`${BASE}${url}`);
-          const body = Buffer.from(await served.arrayBuffer());
-          if (!served.ok || !(await isAnimatedImage(body))) {
+          const served = await request.get(`${BASE}${url}`);
+          if (!served.ok() || !(await isAnimatedImage(await served.body()))) {
             lostAnimations.push(`${url} on ${path}`);
           }
         }
@@ -2713,7 +2713,7 @@ section('legacy URL', async ({ browser }) => {
 });
 
 // --- Spaces before links: the build removes a line break before a tag ---
-section('spaces before links', async () => {
+section('spaces before links', async ({ context: { request } }) => {
   const glued = [];
   for (const path of [
     '/',
@@ -2724,7 +2724,10 @@ section('spaces before links', async () => {
     '/nope',
   ]) {
     for (const cookie of ['retro-os=1', 'retro-os=0']) {
-      const html = await (await fetch(`${BASE}${path}`, { headers: { cookie } })).text();
+      const response = await request.get(`${BASE}${path}`, {
+        headers: { cookie },
+      });
+      const html = await response.text();
       for (const [match] of html.matchAll(/[\p{L}\p{N}.,:!?]+<a\b[^>]*>[^\s<][^<]*/gu)) {
         glued.push(`${path}: ${match.replace(/<[^>]*>/, '|')}`);
       }
