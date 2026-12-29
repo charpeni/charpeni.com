@@ -613,8 +613,16 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
       javaScriptEnabled: false,
     });
     const plain = await plainContext.newPage();
-    for (const path of ['/', '/blog/graphql-enums-are-unsafe', '/contact']) {
+    for (const [path, scroll] of [
+      ['/', 0],
+      ['/blog/graphql-enums-are-unsafe', 0],
+      ['/blog/graphql-enums-are-unsafe', 1500],
+      ['/contact', 0],
+    ]) {
       await plain.goto(`${BASE}${path}`);
+      await plain.mouse.move(width / 2, 450);
+      await plain.mouse.wheel(0, scroll);
+      await plain.waitForTimeout(200);
       const covers = await plain.evaluate(() => {
         const parts = [
           ...document.querySelectorAll(
@@ -659,7 +667,7 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
         if (visible < 200) found.add('the active window has no text');
         return [...found];
       });
-      if (covers.length > 0) covered.push(`${path} at ${width}px: ${covers}`);
+      if (covers.length > 0) covered.push(`${path} at ${width}px, scrolled ${scroll}px: ${covers}`);
     }
     await plainContext.close();
   }
