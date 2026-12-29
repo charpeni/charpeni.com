@@ -2,7 +2,11 @@ import { format, parseISO } from 'date-fns';
 
 import { computeGraph, isBranchTag, shortHash } from '@/utils/graph';
 
-import { graphWidth, MIN_W, termVerticalGeom } from './windowGeometry';
+import {
+  graphWidth,
+  termHorizontalGeom,
+  termVerticalGeom,
+} from './windowGeometry';
 
 import type { TermInsets, WinGeom } from './windowGeometry';
 
@@ -37,6 +41,7 @@ export const AGENT_INTRO_SEEN_KEY = 'retro-terminal-agent-intro-seen:v1';
 export type LegalWindowVariant = 'disclaimer' | 'privacy-policy' | 'contact';
 export const showWinId = (slug: string) => `show:${slug}`;
 export const legalWinId = (variant: LegalWindowVariant) => `legal:${variant}`;
+export const projectWinId = (id: string) => `project:${id}`;
 
 // --- format.ts ---
 export function formatIsoDate(iso: string): string {
@@ -90,9 +95,9 @@ export function termFitWidth(posts: TermPost[]): number {
 }
 
 /**
- * The home window is centred horizontally and placed vertically by
- * termVerticalGeom, so it never opens on top of the profile card or the
- * footer. `insets` are the measured bands; omitted, the desktop defaults apply.
+ * The home window is placed by termHorizontalGeom and termVerticalGeom, so it
+ * never opens on top of the icons, the profile card or the footer. `insets`
+ * are the measured bands; omitted, the desktop defaults apply.
  */
 export function termGeom(
   vw: number,
@@ -100,11 +105,9 @@ export function termGeom(
   posts: TermPost[],
   insets?: TermInsets,
 ): WinGeom {
-  const maxW = Math.max(MIN_W, vw - 40);
-  const targetW = Math.min(Math.round(vw * 0.8), termFitWidth(posts));
-  const w = Math.min(maxW, Math.max(MIN_W, targetW));
+  const { x, w } = termHorizontalGeom(vw, termFitWidth(posts), insets?.left);
   const { y, h } = termVerticalGeom(vh, insets);
-  return { x: Math.round((vw - w) / 2), y, w, h };
+  return { x, y, w, h };
 }
 // --- window titles (RetroTerminal.tsx) ---
 export function windowTitle(
@@ -115,6 +118,7 @@ export function windowTitle(
   if (id === PRS_ID) return 'open https://prs.charpeni.com';
   if (id === GITHUB_ID) return 'gh contributions charpeni --group-by=year';
   if (id === NOT_FOUND_ID) return 'archive-agent — fatal error';
+  if (id.startsWith('project:')) return `less ~/projects/${id.slice(8)}.md`;
   if (id.startsWith('legal:')) return `less /site/${id.slice(6)}.txt`;
   if (id.startsWith('show:')) {
     const slug = id.slice(5);

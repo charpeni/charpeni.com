@@ -1,5 +1,6 @@
 ---
 import PostActions from '@/components/desktop/PostActions.astro';
+import ProjectIcons from '@/components/desktop/ProjectIcons.astro';
 import TermLog from '@/components/desktop/TermLog.astro';
 import Window from '@/components/desktop/Window.astro';
 import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
@@ -203,6 +204,8 @@ const termFitW = termFitWidth(posts);
         >
       </div>
     </aside>
+
+    <ProjectIcons posts={posts} />
 
     <footer class="retro-terminal-footer">
       <div class="retro-terminal-footer-links">

@@ -1,0 +1,45 @@
+---
+import { COPY_ICON } from '@/scripts/copyCode';
+
+import type { Project } from '@/data/projects';
+
+/** A code block with a list of bb plugins to pick from, like PackageCommand. */
+type Props = { plugins: NonNullable<Project['plugins']> };
+
+const { plugins } = Astro.props;
+const command = (id: string) => `bb plugin install ${id}`;
+---
+
+<fieldset
+  class="retro-terminal-install retro-terminal-install--list"
+  data-command-picker
+>
+  <legend class="sr-only">Plugin</legend>
+  {
+    plugins.map(({ id, name, text }, index) => (
+      <label>
+        <input
+          class="sr-only"
+          type="radio"
+          name="bb-plugin"
+          value={id}
+          checked={index === 0}
+          data-command={command(id)}
+        />
+        <span>
+          <b>{name}</b> {text}
+        </span>
+      </label>
+    ))
+  }
+  <div class="code-block">
+    <pre aria-live="polite"><code data-package-command>{command(plugins[0].id)}</code></pre>
+    <button
+      type="button"
+      class="copy-code-button"
+      aria-label="Copy command to clipboard"
+      title="Copy command to clipboard"
+      set:html={COPY_ICON}
+    />
+  </div>
+</fieldset>

@@ -816,6 +816,370 @@ section('without JavaScript', async ({ browser }) => {
   );
 });
 
+// --- The icons of the projects ---
+const PROJECT_ICONS = '[data-open-project]';
+const POST_WITHOUT_EDITORS = '/blog/graphql-enums-are-unsafe';
+
+async function openDesk(context) {
+  const desk = await context.newPage();
+  return {
+    desk,
+    open: async (path, width, height) => {
+      await desk.setViewportSize({ width, height });
+      await desk.goto(`${BASE}${path}`);
+      await desk.waitForFunction(() => window.__osReady === true);
+    },
+    address: async () =>
+      `${await desk.evaluate(() => location.pathname)} ${await desk.title()}`,
+    settle: () => desk.waitForTimeout(400),
+  };
+}
+
+section('project icons', async ({ context }) => {
+  const { desk, open, address, settle } = await openDesk(context);
+
+  await open('/', 1280, 720);
+  const home = await address();
+  const wrong = [];
+  for (const icon of await desk.locator(PROJECT_ICONS).all()) {
+    const id = await icon.getAttribute('data-open-project');
+    await icon.focus();
+    await desk.keyboard.press('Enter');
+    const front = desk.locator('.retro-terminal-window--active');
+    const heading = await front.locator('h1').textContent();
+    const links = await front.locator('a[href^="https://"]').count();
+    const stays = (await address()) === home;
+    await desk.keyboard.press('Escape');
+    const isBack = await icon.evaluate((el) => el === document.activeElement);
+    if (heading !== id || links === 0 || !stays || !isBack) {
+      wrong.push(`${id}: ${JSON.stringify({ heading, links, stays, isBack })}`);
+    }
+  }
+  check(
+    'every project icon opens its window, and gets the focus back',
+    wrong.length === 0 && (await desk.locator(PROJECT_ICONS).count()) > 0,
+    wrong.join(', '),
+  );
+
+  // The choice applies to the windows that are open, to the next ones, and to
+  // the next visit.
+  const install = async (id) => {
+    const front = `[data-retro-window-id="project:${id}"]`;
+    if ((await desk.locator(front).count()) === 0) {
+      await desk.click(`[data-open-project="${id}"]`);
+    }
+    return desk.locator(`${front} [data-package-command]`).textContent();
+  };
+  const commands = [await install('bundlewatch')];
+  const copy = desk.locator('.retro-terminal-window--active .copy-code-button');
+  await copy.click();
+  await settle();
+  const copied = await desk.evaluate(() => navigator.clipboard.readText());
+  await desk.focus('[data-retro-window-id="project:bundlewatch"] :checked');
+  await desk.keyboard.press('ArrowRight');
+  commands.push(await install('bundlewatch'), await install('bilan'));
+  await desk.locator('.retro-terminal-window--active :checked').focus();
+  await desk.keyboard.press('Escape');
+  const closes = await desk.locator('[data-retro-window-id="project:bilan"]').count();
+  await desk.reload();
+  await desk.waitForFunction(() => window.__osReady === true);
+  commands.push(await install('react-native-url-polyfill'));
+  check(
+    'the copy button of an install command copies only the command',
+    copied === commands[0],
+    copied,
+  );
+  check(
+    'the package manager picker changes every install command, and is remembered',
+    closes === 0 &&
+      commands.join() ===
+        [
+          'npm install --save-dev bundlewatch',
+          'pnpm add --save-dev bundlewatch',
+          'pnpm dlx github-bilan owner/name --open',
+          'pnpm add react-native-url-polyfill',
+        ].join(),
+    commands.join(', '),
+  );
+
+  await desk.click('[data-open-project="bb-plugins"]');
+  const list = desk.locator('.retro-terminal-window--active fieldset');
+  const wrongPlugins = [];
+  for (const plugin of await list.locator('label').all()) {
+    await plugin.click();
+    const id = await plugin.locator('input').inputValue();
+    const command = await list.locator('[data-package-command]').textContent();
+    if (command !== `bb plugin install ${id}`) wrongPlugins.push(command);
+  }
+  check(
+    'picking a bb plugin shows the command that installs it',
+    wrongPlugins.length === 0 && (await list.locator('label').count()) > 1,
+    wrongPlugins.join(', '),
+  );
+});
+
+section('windows without a page', async ({ context }) => {
+  const { desk, open, address, settle } = await openDesk(context);
+
+  await open('/', 1440, 900);
+  const row = desk.locator('[data-log-index]').nth(3);
+  await row.focus();
+  await desk.keyboard.press('Enter');
+  await settle();
+  await desk.keyboard.press('Escape');
+  check(
+    'closing a post gives the focus back to its row in the archive',
+    await row.evaluate((el) => el === document.activeElement),
+  );
+
+  // Neither the projects nor the latest PRs have a page of their own.
+  await open(POST_WITHOUT_EDITORS, 1440, 900);
+  const postAddress = await address();
+  const seen = [];
+  const press = async (selector) => {
+    // The post covers some links of the profile card.
+    await desk.locator(selector).first().dispatchEvent('click');
+    await settle();
+    seen.push(await address());
+  };
+  await press(PROJECT_ICONS);
+  await press(`${PROJECT_ICONS}:last-of-type`);
+  await press('[data-open-prs]');
+  await press(PROJECT_ICONS);
+  for (let i = 0; i < 3; i++) {
+    await desk.keyboard.press('Escape');
+    await settle();
+    seen.push(await address());
+  }
+  check(
+    'windows without a page keep the address and title of the post behind them',
+    seen.every((now) => now === postAddress),
+    seen.find((now) => now !== postAddress),
+  );
+});
+
+section('project icons beside windows', async ({ context }) => {
+  const { desk, open, settle } = await openDesk(context);
+
+  const covered = [];
+  for (const [width, height] of [
+    [640, 900],
+    [820, 1180],
+    [901, 700],
+    [1024, 768],
+    [1280, 720],
+    [1440, 900],
+  ]) {
+    await open('/', width, height);
+    await settle();
+    const room = await desk.evaluate(
+      () =>
+        document
+          .querySelector('[data-retro-window-id="term"]')
+          .getBoundingClientRect().left -
+        document
+          .querySelector('.retro-terminal-projects')
+          .getBoundingClientRect().right,
+    );
+    if (!(room > 0)) covered.push(`${width}px: ${room}`);
+  }
+  check(
+    'the archive opens beside the project icons',
+    covered.length === 0,
+    covered.join(', '),
+  );
+
+  // The column of icons scrolls in a short browser window.
+  await open('/', 1280, 720);
+  await desk.click('[data-open-project="bilan"]');
+  await desk.setViewportSize({ width: 1280, height: 400 });
+  await settle();
+  await desk.keyboard.press('Escape');
+  const back = await desk.evaluate(() => {
+    const icon = document.activeElement;
+    const { bottom } = icon.getBoundingClientRect();
+    const column = icon.parentElement.getBoundingClientRect();
+    return [icon.dataset.openProject, bottom <= column.bottom + 1].join();
+  });
+  check(
+    'an icon that gets the focus back is scrolled into view',
+    back === 'bilan,true',
+    back,
+  );
+
+  // Whether or not the page still comes with a badge.
+  await desk.clock.setFixedTime(new Date('2100-01-01'));
+  await open('/', 1280, 720);
+  check(
+    'the badge of a new project goes away on its date, without a new build',
+    (await desk.locator('[data-new-until]').count()) === 0,
+  );
+});
+
+section('links behind windows', async ({ context }) => {
+  const { desk, open, settle } = await openDesk(context);
+
+  // A post covers part of the desktop on tablets, and all of it on phones.
+  const hidden = [];
+  for (const [width, height] of [
+    [820, 1180],
+    [390, 844],
+  ]) {
+    await open(POST_WITHOUT_EDITORS, width, height);
+    await settle();
+    let stops = 0;
+    // From the end of the page backwards, over the whole desktop.
+    await desk.locator('.retro-terminal-footer').evaluate((footer) => {
+      const last = document.createElement('button');
+      footer.after(last);
+      last.focus();
+    });
+    for (; stops < 40; stops++) {
+      await desk.keyboard.press('Shift+Tab');
+      const link = await desk.evaluate(() => {
+        const el = document.activeElement;
+        if (!el.matches('.retro-terminal-desktop > :not(.retro-terminal-window) a')) {
+          return el === document.body ? 'end' : '';
+        }
+        const isVisible = [...el.getClientRects()].some(
+          ({ left, top, width: w, height: h }) =>
+            [0.05, 0.5, 0.95].some((at) =>
+              el.contains(
+                document.elementFromPoint(left + w * at, top + h * at),
+              ),
+            ),
+        );
+        return isVisible ? '' : `${el.textContent.trim()} is hidden`;
+      });
+      if (link === 'end') break;
+      if (link) hidden.push(`${width}px: ${link}`);
+    }
+    if (stops === 0) hidden.push(`${width}px: nothing to focus`);
+  }
+  check(
+    'the Tab key skips the links that a window hides',
+    hidden.length === 0,
+    hidden.join(', '),
+  );
+
+  // Windows of the same kind open in the same place, on top of each other.
+  await open('/', 1440, 900);
+  const inert = () =>
+    desk.$$eval('.retro-terminal-window[inert]', (wins) =>
+      wins.map((win) => win.dataset.retroWindowId).join(),
+    );
+  await desk.click('[data-open-project="bundlewatch"]');
+  await desk.click('[data-open-project="bilan"]');
+  const stacked = await inert();
+  // `hover` waits for the end of the opening motion, so that the press lands on
+  // the title bar.
+  const titlebar = desk.locator(
+    '[data-retro-window-id="project:bilan"] .retro-terminal-titlebar',
+  );
+  await titlebar.hover({ position: { x: 200, y: 10 } });
+  const handle = await titlebar.boundingBox();
+  await desk.mouse.down();
+  await desk.mouse.move(handle.x + 240, handle.y + 50, { steps: 4 });
+  await desk.mouse.up();
+  const apart = await inert();
+  check(
+    'a window that is hidden behind another one is out of reach, until it shows',
+    stacked === 'project:bundlewatch' && apart === '',
+    JSON.stringify({ stacked, apart }),
+  );
+});
+
+section('project icons on phones', async ({ browser }) => {
+  // On phones, the windows cover the desktop, and the icons with it.
+  const phoneProblems = [];
+  for (const [width, height] of [
+    [390, 844],
+    [360, 640],
+    [375, 553],
+    [844, 390],
+    [667, 320],
+  ]) {
+    const phoneContext = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const phone = await phoneContext.newPage();
+    const report = (problem) =>
+      phoneProblems.push(`${width}x${height}: ${problem}`);
+    await phone.goto(BASE);
+    await phone.waitForFunction(() => window.__osReady === true);
+    if (await phone.locator(PROJECT_ICONS).first().isVisible()) {
+      report('icons beside an open window');
+    }
+    await phone.tap('.retro-terminal-window--active .retro-terminal-close');
+    await phone.locator(PROJECT_ICONS).first().waitFor();
+    const overlaps = await phone.locator(PROJECT_ICONS).evaluateAll((all) => {
+      const others = document.querySelectorAll(
+        '.retro-terminal-launcher-glyph, .retro-terminal-launcher-label, .retro-terminal-footer, .retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-exit',
+      );
+      return all.flatMap((icon) => {
+        const box = icon.getBoundingClientRect();
+        const found = [...others]
+          .filter((other) => {
+            const rect = other.getBoundingClientRect();
+            return (
+              rect.width > 0 &&
+              rect.left < box.right &&
+              rect.right > box.left &&
+              rect.top < box.bottom &&
+              rect.bottom > box.top
+            );
+          })
+          .map((other) => `overlaps ${other.className}`);
+        if (box.width < 44 || box.height < 44) found.push('is small');
+        if (box.left < 0 || box.right > innerWidth) found.push('is cut off');
+        return found.map((problem) => `${icon.dataset.openProject} ${problem}`);
+      });
+    });
+    overlaps.forEach(report);
+    await phone.tap('[data-open-project="bilan"]');
+    await phone.tap(
+      '[data-retro-window-id="project:bilan"] .retro-terminal-close',
+    );
+    const focused = await phone.evaluate(
+      () => document.activeElement.dataset.openProject,
+    );
+    if (focused !== 'bilan') report(`the focus went to ${focused}`);
+    await phoneContext.close();
+  }
+  check(
+    'on phones, the project icons are on the desktop, behind the windows',
+    phoneProblems.length === 0,
+    phoneProblems.join(', '),
+  );
+});
+
+section('project icons without JavaScript', async ({ browser }) => {
+  const missing = [];
+  for (const width of [320, 390, 1280]) {
+    const plainContext = await browser.newContext({
+      viewport: { width, height: 844 },
+      javaScriptEnabled: false,
+    });
+    const plain = await plainContext.newPage();
+    await plain.goto(BASE);
+    for (const icon of await plain.locator(PROJECT_ICONS).all()) {
+      const box = await icon.boundingBox();
+      const href = await icon.getAttribute('href');
+      if (!box || box.x + box.width > width || !href.startsWith('https://')) {
+        missing.push(`${width}px: ${href}`);
+      }
+    }
+    await plainContext.close();
+  }
+  check(
+    'without JavaScript, the project icons are links on every screen',
+    missing.length === 0,
+    missing.join(', '),
+  );
+});
+
 // --- Maximized is a choice: an empty desktop must not turn it on ---
 section('maximized', async ({ context }) => {
   const tab = await context.newPage();

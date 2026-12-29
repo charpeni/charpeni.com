@@ -22,14 +22,14 @@
 ---
 
 <script>
-  import { copyText, sourceOf } from '@/scripts/copyCode';
+  import {
+    CHECK_ICON,
+    COPY_ICON,
+    copyText,
+    sourceOf,
+  } from '@/scripts/copyCode';
   import { enhanceFormatterInstall } from '@/scripts/formatterInstall';
   import { mountGiscus } from '@/scripts/giscus';
-
-  const COPY_ICON =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
-  const CHECK_ICON =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
 
   function enhanceCopy(root: ParentNode) {
     for (const pre of root.querySelectorAll<HTMLElement>(
@@ -66,8 +66,10 @@
     if (!button) return;
     const pre = button.closest('.code-block')?.querySelector('pre');
     if (!pre) return;
-    void copyText(sourceOf(pre)).then((ok) => {
-      if (!ok) return;
+    const source = sourceOf(pre);
+    void copyText(source).then((ok) => {
+      // The package manager picker can have changed the command since.
+      if (!ok || sourceOf(pre) !== source) return;
       button.innerHTML = CHECK_ICON;
       setTimeout(() => {
         button.innerHTML = COPY_ICON;

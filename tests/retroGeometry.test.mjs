@@ -7,11 +7,13 @@ import {
   clampResize,
   fitToViewport,
   graphWidth,
+  hidesAll,
   legalGeom,
   maxWindowHeight,
   notFoundGeom,
   prsGeom,
   showGeom,
+  termHorizontalGeom,
   termVerticalGeom,
 } from '../src/utils/windowGeometry.ts';
 
@@ -181,4 +183,20 @@ test('fitToViewport keeps the position of a moved window, at its default size', 
   const fit = (vw, vh) => fitToViewport(showGeom(vw, vh), chosen, vw, vh);
   assert.deepEqual(fit(1400, 900), { x: 40, y: 60, w: 914, h: 720 });
   assert.deepEqual(fit(700, 600), { x: 40, y: 60, w: 652, h: 480 });
+});
+
+test('the home window is centred, unless that would cover the icons', () => {
+  assert.deepEqual(termHorizontalGeom(1440, 1022), { x: 209, w: 1022 });
+  assert.deepEqual(termHorizontalGeom(1280, 1022), { x: 164, w: 1022 });
+  assert.deepEqual(termHorizontalGeom(1024, 1022), { x: 164, w: 819 });
+  // Narrow tablets have a smaller icon band, and give up some width.
+  assert.deepEqual(termHorizontalGeom(640, 1022, 124), { x: 124, w: 496 });
+});
+
+test('hidesAll needs the whole window to be behind the other one', () => {
+  const back = { x: 100, y: 100, w: 200, h: 200 };
+  assert.equal(hidesAll(back, back), true, 'opened in the same place');
+  assert.equal(hidesAll({ x: 50, y: 50, w: 300, h: 300 }, back), true);
+  assert.equal(hidesAll({ ...back, x: 101 }, back), false);
+  assert.equal(hidesAll({ ...back, h: 199 }, back), false);
 });

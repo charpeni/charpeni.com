@@ -1,0 +1,16 @@
+---
+import { pixelPaths } from '@/utils/pixelArt';
+
+import type { PixelArt } from '@/utils/pixelArt';
+
+type Props = { art: PixelArt };
+
+const { art } = Astro.props;
+---
+
+<svg
+  viewBox={`0 0 ${art.rows[0].length} ${art.rows.length}`}
+  shape-rendering="crispEdges"
+  aria-hidden="true"
+  >{pixelPaths(art).map(({ fill, d }) => <path {fill} {d} />)}</svg
+>

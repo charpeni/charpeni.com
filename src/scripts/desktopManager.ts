@@ -27,9 +27,12 @@ import {
   formatIsoDate,
   GITHUB_ID,
   githubGeom,
+  hidesAll,
   legalGeom,
   notFoundGeom,
   PHONE_MEDIA_QUERY,
+  projectGeom,
+  projectWinId,
   prsGeom,
   showGeom,
   STORAGE_KEY,
@@ -38,6 +41,11 @@ import {
   WINDOW_EDGE_MARGIN,
   windowTitle,
 } from '@/utils/retro';
+import {
+  applyPackageManager,
+  choosePackageManager,
+  showCommand,
+} from '@/scripts/packageManagerPicker';
 import { savePlace } from '@/scripts/readingPlace';
 import { idFromHash, parsePostLink } from '@/utils/postLinks';
 
@@ -48,7 +56,14 @@ import type {
   WinGeom,
 } from '@/utils/retro';
 
-type Kind = 'term' | 'show' | 'legal' | 'prs' | 'gh' | 'not-found';
+type Kind =
+  | 'term'
+  | 'show'
+  | 'legal'
+  | 'prs'
+  | 'gh'
+  | 'project'
+  | 'not-found';
 
 type GeometryMotion = {
   animations: Animation[];
@@ -182,6 +197,7 @@ function kindOf(id: string): Kind {
   if (id === GITHUB_ID) return 'gh';
   if (id === 'not-found') return 'not-found';
   if (id.startsWith('legal:')) return 'legal';
+  if (id.startsWith('project:')) return 'project';
   return 'show';
 }
 
@@ -201,6 +217,32 @@ function isPlainClick(event: MouseEvent): boolean {
   );
 }
 
+/** Whether windows hide all of an element, other than the one it is in. */
+function isCovered(el: Element): boolean {
+  // Focus scrolls to an element that is out of view, so look there instead.
+  let scroller = el.parentElement;
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+    scroller = scroller.parentElement;
+  }
+  const view = scroller?.getBoundingClientRect();
+  const rects = [...el.getClientRects()];
+  return (
+    rects.length > 0 &&
+    rects.every(({ left, top, width, height }) =>
+      [0.05, 0.5, 0.95].every((at) => {
+        const y = top + height * at;
+        const win = document
+          .elementFromPoint(
+            left + width * at,
+            view ? Math.min(Math.max(y, view.top + 2), view.bottom - 2) : y,
+          )
+          ?.closest('.retro-terminal-window');
+        return win && !win.contains(el);
+      }),
+    )
+  );
+}
+
 const HOME_TITLE =
   'Nicolas Charpentier — Frontend Infrastructure & Developer Tooling';
 
@@ -208,6 +250,7 @@ const HOME_TITLE =
 function trackDrag(
   event: PointerEvent,
   onMove: (dx: number, dy: number) => void,
+  onStop: () => void,
 ) {
   const startX = event.clientX;
   const startY = event.clientY;
@@ -220,6 +263,7 @@ function trackDrag(
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', stop);
     window.removeEventListener('pointercancel', stop);
+    onStop();
   }
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', stop);
@@ -394,13 +438,21 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   }
 
   /** Top-most VISIBLE window (minimized windows are ignored for URL/focus). */
-  function topWindow(): Win | null {
+  function topWindow(among = state.windows): Win | null {
     let top: Win | null = null;
-    for (const win of state.windows) {
+    for (const win of among) {
       if (win.minimized) continue;
       if (!top || win.z > top.z) top = win;
     }
     return top;
+  }
+
+  /** The window that the address and the tab title belong to. The PRs and the
+   * projects have no page of their own, so what is behind them keeps both. */
+  function pageWindow(): Win | null {
+    return topWindow(
+      state.windows.filter((w) => w.kind !== 'prs' && w.kind !== 'project'),
+    );
   }
 
   /** Whether the top-most window is maximized. False when there is none. */
@@ -410,7 +462,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   /**
    * The bands the home window stays out of: down to the bottom of the profile
-   * card, and up from the top of the footer. Measured rather than assumed,
+   * card, up from the top of the footer, and right to the edge of the card,
+   * which has the project icons on its left. Measured rather than assumed,
    * because the card grows when its links wrap (viewports up to 900px wide).
    * Layout offsets are used instead of getBoundingClientRect() so the card's
    * enter animation, a transform, doesn't skew the result.
@@ -429,6 +482,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       bottom: footer?.offsetParent
         ? desktopEl.clientHeight - footer.offsetTop + TERM_INSET_GAP
         : WINDOW_EDGE_MARGIN,
+      left: card?.offsetParent ? card.offsetLeft : WINDOW_EDGE_MARGIN,
     };
   }
 
@@ -438,6 +492,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (kind === 'show') return showGeom(vw(), vh());
     if (kind === 'prs') return prsGeom(vw(), vh());
     if (kind === 'gh') return githubGeom(vw(), vh());
+    if (kind === 'project') return projectGeom(vw(), vh());
     if (kind === 'not-found') return notFoundGeom(vw(), vh());
     return legalGeom(vw(), vh());
   }
@@ -616,9 +671,18 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         'aria-roledescription',
         maximized ? 'Maximized window' : 'Window',
       );
+      // Out of reach of the keyboard, like behind a maximized window.
+      const isHidden =
+        !phone &&
+        state.windows.some(
+          (other) =>
+            !other.minimized &&
+            other.z > win.z &&
+            hidesAll(other.geom, win.geom),
+        );
       win.el.toggleAttribute(
         'inert',
-        coveringZ !== null && win.z < coveringZ,
+        isHidden || (coveringZ !== null && win.z < coveringZ),
       );
       if (phone) win.el.removeAttribute('aria-keyshortcuts');
       else win.el.setAttribute('aria-keyshortcuts', 'Alt+Enter');
@@ -654,7 +718,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     );
     ensureLauncher();
     for (const el of desktopEl.querySelectorAll<HTMLElement>(
-      '.retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-profile-icon, .retro-terminal-footer, .retro-terminal-launcher, [data-reader-mode]',
+      '.retro-terminal-profile, .retro-terminal-profile-toggle, .retro-terminal-profile-icon, .retro-terminal-projects, .retro-terminal-footer, .retro-terminal-launcher, [data-reader-mode]',
     )) {
       el.toggleAttribute('inert', hasMaximizedWindow);
     }
@@ -743,17 +807,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   }
 
   /**
-   * Tab title tracks the focused window (RetroTerminal.tsx parity). The home
-   * window has no title of its own: it is the homepage's content, but also what
-   * a tag page shows in terminal mode. While the URL is still the one the page
+   * Tab title tracks the window in the address (RetroTerminal.tsx parity). The
+   * home window has no title of its own: it is the homepage's content, but also
+   * what a tag page shows in terminal mode. While the URL is still the one the page
    * loaded with, it keeps the title the server sent.
    */
   function syncTitle() {
-    const top = topWindow();
-    // This window opens without changing the URL (see openPrs), so the page it
-    // opened on keeps its title. Focusing it later changes the URL to the
-    // archive's, and the title follows.
-    if (top?.id === 'latest-prs' && location.pathname !== archive.path) return;
+    const top = pageWindow();
     let title =
       location.pathname === archive.path ? archive.title : HOME_TITLE;
     if (top?.id === 'not-found') title = '404 — Page Not Found';
@@ -783,12 +843,27 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   }
 
   function syncUrl(mode: 'push' | 'replace') {
-    const top = topWindow();
+    const top = pageWindow();
     const url = new URL(top ? urlOf(top.id) : archive.url, location.origin);
     if (url.pathname === location.pathname) return;
     history[mode === 'push' ? 'pushState' : 'replaceState']({}, '', url);
     // render() ran before the URL changed, and the title depends on both.
     syncTitle();
+  }
+
+  /**
+   * The desktop's links stay out of the Tab order while a window hides them,
+   * so keyboard focus never disappears. Done on the Tab key, because windows
+   * move in many ways. Not `inert`: that would last until the next Tab, and a
+   * mouse can uncover a link before that.
+   */
+  function skipCoveredLinks() {
+    for (const link of desktopEl.querySelectorAll<HTMLElement>(
+      '.retro-terminal-profile a, .retro-terminal-projects a, .retro-terminal-footer a',
+    )) {
+      if (isCovered(link)) link.tabIndex = -1;
+      else link.removeAttribute('tabindex');
+    }
   }
 
   /** When no window can take focus, park it on the launcher or reader-mode
@@ -898,8 +973,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (
       win.opener?.isConnected &&
       win.opener.offsetParent !== null &&
-      !win.opener.closest('[inert]')
+      !win.opener.closest('[inert]') &&
+      !isCovered(win.opener)
     ) {
+      // Within its own scroller: the desktop itself doesn't scroll.
+      win.opener.scrollIntoView({ block: 'nearest' });
       win.opener.focus({ preventScroll: true });
       restoredOpenerFocus = document.activeElement === win.opener;
     }
@@ -1121,6 +1199,28 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       });
   }
 
+  /** The content comes with the page, in a template (ProjectIcons.astro). */
+  function openProject(id: string) {
+    const winId = projectWinId(id);
+    const existing = winById(winId);
+    if (existing) {
+      focus(existing);
+      return;
+    }
+    const template = desktopEl.querySelector<HTMLTemplateElement>(
+      `[data-project-window="${CSS.escape(id)}"]`,
+    );
+    if (!template) return;
+    const win = buildFrame(winId, windowTitle(winId, posts));
+    setBody(
+      win.el,
+      document.importNode(template.content, true).firstElementChild!,
+      `<div class="retro-terminal-status"><span><b>${escapeHtml(id)}</b></span><span class="retro-terminal-status-hint">esc close · drag ◢ to resize</span></div>`,
+    );
+    applyPackageManager(win.el);
+    focus(win, { silentUrl: true });
+  }
+
   function openGithub() {
     void openPartialWindow(
       GITHUB_ID,
@@ -1205,6 +1305,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       selectedDisplay.textContent = String(state.cursor + 1);
     }
     if (!isTagPage) persistState();
+  }
+
+  // The page can be older than the end of a badge.
+  for (const badge of desktopEl.querySelectorAll<HTMLElement>(
+    '[data-new-until]',
+  )) {
+    if (Date.now() >= Date.parse(badge.dataset.newUntil!)) badge.remove();
   }
 
   // --- Adopt server-rendered windows ---
@@ -1331,7 +1438,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         Object.assign(win.geom, position);
         Object.assign(win.chosenGeom, position);
         applyGeom(win);
-      });
+      }, render);
     } else if (
       target.closest('.retro-terminal-resize') &&
       !isPhone() &&
@@ -1344,7 +1451,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         Object.assign(win.geom, clampResize(origin, dx, dy, vw(), vh(), win.id));
         win.chosenGeom = { ...win.geom };
         applyGeom(win);
-      });
+      }, render);
     }
   });
 
@@ -1372,6 +1479,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (target.closest('[data-open-prs]')) {
       event.preventDefault();
       openPrs();
+      return;
+    }
+
+    const projectLink = target.closest<HTMLElement>('[data-open-project]');
+    if (projectLink) {
+      event.preventDefault();
+      openProject(projectLink.dataset.openProject ?? '');
       return;
     }
 
@@ -1426,6 +1540,15 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         openShow(row.dataset.logSlug ?? '');
       }
       return;
+    }
+  });
+
+  desktopEl.addEventListener('change', (event) => {
+    const input = event.target as HTMLInputElement;
+    if (input.closest('[data-package-manager]')) {
+      choosePackageManager(input.value, desktopEl);
+    } else if (input.closest('[data-command-picker]')) {
+      showCommand(input);
     }
   });
 
@@ -1498,6 +1621,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   document.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement;
 
+    if (event.key === 'Tab') skipCoveredLinks();
+
     if (event.altKey && event.key === 'Enter') {
       const targetWin =
         target instanceof Element ? windowFromEvent(target) : null;
@@ -1509,9 +1634,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       }
     }
 
+    // The package manager picker only needs the arrow keys.
     if (
-      target.tagName === 'INPUT' ||
-      target.tagName === 'TEXTAREA' ||
+      (target.matches('input, textarea') &&
+        !target.closest('[data-command-picker]')) ||
       target.isContentEditable
     ) {
       return;

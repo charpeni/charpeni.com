@@ -213,10 +213,27 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
           .retro-terminal-desktop {
             padding-top: 3.5rem !important;
           }
+          /* Phones hide the card behind a button that needs JavaScript. */
+          .retro-terminal-profile {
+            display: block !important;
+            width: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+          }
+          .retro-terminal-profile-email,
+          .retro-terminal-profile-current,
+          .retro-terminal-profile-links {
+            display: revert !important;
+          }
+          .retro-terminal-profile-toggle {
+            display: none !important;
+          }
         }
         .retro-terminal-profile-links {
           white-space: normal !important;
         }
+        /* Only a script can tell that a badge is out of date. */
+        [data-new-until],
         .retro-terminal-crt,
         .retro-terminal-launcher,
         .retro-terminal-profile-icon {
@@ -252,6 +269,14 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
           position: static !important;
           transform: none !important;
           max-width: none !important;
+        }
+        .retro-terminal-projects {
+          position: static !important;
+          display: flex !important;
+          flex-flow: row wrap !important;
+          width: auto !important;
+          max-height: none !important;
+          margin-top: 0.75rem !important;
         }
         /* Entrance animations (window spawn, profile enter, git-log reveal)
            start at opacity:0 / scaled and are meant to settle as the manager
