@@ -23,16 +23,18 @@ export type Project = {
   tagline: string;
   /** Its package. The one called react-anatomy is another project. */
   npm?: ProjectPackage;
+  /** For a collection of bb plugins: the ones to pick from in its window. */
+  plugins?: Array<{ id: string; name: string; text: string }>;
   /** Shown as a table in the project's window. */
   facts: Array<[label: string, value: string]>;
-  body: string;
+  body?: string;
   /** Besides the ones to its package. */
   links: Array<{ label: string; url: string }>;
   /** Slugs of the posts about it. */
   posts?: string[];
   /** The first day without a "new" badge on the icon, as YYYY-MM-DD. */
   newUntil?: string;
-  /** The project's logo on 16x16 cells. */
+  /** The project's logo on 16x16 cells, or 24x24 for the finer ones. */
   icon: PixelArt;
 };
 
@@ -191,6 +193,82 @@ export const projects: Project[] = [
         '................',
       ],
       colors: { a: '#2b4fcf', i: '#111214' },
+    },
+  },
+  {
+    id: 'bb-plugins',
+    url: 'https://github.com/charpeni/bb-plugins',
+    tagline: 'Plugins for bb, an IDE for coding agents.',
+    plugins: [
+      {
+        id: 'agent-traces',
+        name: 'Agent Traces',
+        text: "where an agent's time goes",
+      },
+      {
+        id: 'agent-calendar',
+        name: 'Agent Calendar',
+        text: 'what agents did, and when',
+      },
+      {
+        id: 'disk-usage',
+        name: 'Disk Usage',
+        text: 'what fills up the disk',
+      },
+      {
+        id: 'gone-fishing',
+        name: 'Gone Fishing',
+        text: 'go fish while agents work',
+      },
+      {
+        id: 'dependabot',
+        name: 'Dependabot',
+        text: 'alerts, fixed by agents',
+      },
+      {
+        id: 'system-monitor',
+        name: 'System Monitor',
+        text: 'CPU, memory and load, live',
+      },
+      {
+        id: 'skills-sh',
+        name: 'Skills.sh',
+        text: 'skills for every agent',
+      },
+    ],
+    facts: [
+      ['role', 'author'],
+      ['since', '2026'],
+    ],
+    links: [{ label: 'GitHub', url: 'https://github.com/charpeni/bb-plugins' }],
+    icon: {
+      rows: [
+        '........zzzz............',
+        '.......zvvvvz...........',
+        '.......zsvvsz...........',
+        '........zvvz............',
+        '.zzzzzzzvvvvzzzzzzz.....',
+        'zvvvvvvvvvvvvvvvvvvz....',
+        'zvvvvkkvvvvvvvvvvvvz....',
+        'zvvvkkkvvvvkkvvvvvvz....',
+        'zvvvkkkvvvkkkvvvvvvz....',
+        'zvvvkkkvvvkkkvvvvvvz....',
+        'zvvvkkkkkkkkvvvvvvvz.zz.',
+        'zvvkkkkkkkkkkkkkvvvvzvvz',
+        'zvvkkkkvvkkkkkkkkvvvvvvz',
+        'zvvkkvvvvkkkvvvkkkvvsvvz',
+        'zvkkkvvvvkkvvvvvkkvszssz',
+        'zvkkkvvvkkkvvvvvkkvz.zz.',
+        'zvkkkvvvkkkvvvvkkkvz....',
+        'zvkkkkkkkkkkvvkkkvvz....',
+        'zvvkkkkkkkkkkkkkvvvz....',
+        'zvvvvvvvvvkkkkvvvvvz....',
+        'zvvvvvssssssvvvvvvvz....',
+        'zvvvvszzzzzzsvvvvvvz....',
+        'zssssz......zssssssz....',
+        '.zzzzzz....zzzzzzzz.....',
+      ],
+      colors: { k: '#1b1b1b', v: '#fffdf7', s: '#d4c9a8', z: '#7a7160' },
     },
   },
 ];

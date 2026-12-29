@@ -1,6 +1,7 @@
 ---
 import PackageCommand from '@/components/desktop/PackageCommand.astro';
 import PixelIcon from '@/components/desktop/PixelIcon.astro';
+import PluginCommand from '@/components/desktop/PluginCommand.astro';
 import npmDownloads from '@/data/npmDownloads.json';
 import { projects } from '@/data/projects';
 
@@ -88,8 +89,9 @@ const monthly: Record<string, number> = npmDownloads.monthly;
             </div>
           )}
         </dl>
-        <p>{project.body}</p>
+        {project.body && <p>{project.body}</p>}
         {project.npm && <PackageCommand npm={project.npm} />}
+        {project.plugins && <PluginCommand plugins={project.plugins} />}
         <p class="retro-terminal-project-links">
           {[...project.links, ...packageLinks(project.npm)].map(({ label, url }) => (
             <a href={url} target="_blank" rel="noopener noreferrer">

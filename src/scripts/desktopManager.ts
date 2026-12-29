@@ -44,6 +44,7 @@ import {
 import {
   applyPackageManager,
   choosePackageManager,
+  showCommand,
 } from '@/scripts/packageManagerPicker';
 import { savePlace } from '@/scripts/readingPlace';
 import { idFromHash, parsePostLink } from '@/utils/postLinks';
@@ -1546,6 +1547,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const input = event.target as HTMLInputElement;
     if (input.closest('[data-package-manager]')) {
       choosePackageManager(input.value, desktopEl);
+    } else if (input.closest('[data-command-picker]')) {
+      showCommand(input);
     }
   });
 
@@ -1634,7 +1637,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     // The package manager picker only needs the arrow keys.
     if (
       (target.matches('input, textarea') &&
-        !target.closest('[data-package-manager]')) ||
+        !target.closest('[data-command-picker]')) ||
       target.isContentEditable
     ) {
       return;

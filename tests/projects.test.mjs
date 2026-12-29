@@ -4,11 +4,13 @@ import test from 'node:test';
 
 import { projects } from '../src/data/projects.ts';
 
-test('the project icons are 16x16, in colors that they define', () => {
+test('the project icons are 16x16 or 24x24, in colors that they define', () => {
   for (const { id, icon } of projects) {
-    assert.equal(icon.rows.length, 16, id);
+    const size = icon.rows.length;
+    // Whole pixels at 48px, the size of the icons.
+    assert.ok(size === 16 || size === 24, id);
     for (const row of icon.rows) {
-      assert.equal(row.length, 16, `${id}: ${row}`);
+      assert.equal(row.length, size, `${id}: ${row}`);
       for (const char of row) {
         assert.ok(char === '.' || char in icon.colors, `${id}: ${char}`);
       }

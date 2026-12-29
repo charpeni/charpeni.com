@@ -901,6 +901,21 @@ section('project icons', async ({ context }) => {
         ].join(),
     commands.join(', '),
   );
+
+  await desk.click('[data-open-project="bb-plugins"]');
+  const list = desk.locator('.retro-terminal-window--active fieldset');
+  const wrongPlugins = [];
+  for (const plugin of await list.locator('label').all()) {
+    await plugin.click();
+    const id = await plugin.locator('input').inputValue();
+    const command = await list.locator('[data-package-command]').textContent();
+    if (command !== `bb plugin install ${id}`) wrongPlugins.push(command);
+  }
+  check(
+    'picking a bb plugin shows the command that installs it',
+    wrongPlugins.length === 0 && (await list.locator('label').count()) > 1,
+    wrongPlugins.join(', '),
+  );
 });
 
 section('windows without a page', async ({ context }) => {

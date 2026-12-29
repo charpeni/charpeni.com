@@ -15,7 +15,11 @@ const commands = PACKAGE_MANAGERS.map((manager) => ({
 }));
 ---
 
-<fieldset class="retro-terminal-install" data-package-manager>
+<fieldset
+  class="retro-terminal-install"
+  data-command-picker
+  data-package-manager
+>
   <legend class="sr-only">Package manager</legend>
   {
     commands.map(({ manager, command }, index) => (
