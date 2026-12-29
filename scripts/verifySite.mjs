@@ -551,6 +551,57 @@ check(
 );
 await page.screenshot({ path: 'docs/desktop-home.png' });
 
+// --- A post is a window in the terminal, and the page itself elsewhere ---
+{
+  const roles = {};
+  let isTabStop = false;
+  for (const [mode, options] of [
+    ['terminal', {}],
+    ['reader', {}],
+    ['no JavaScript', { javaScriptEnabled: false }],
+  ]) {
+    const roleContext = await browser.newContext(options);
+    if (mode === 'reader') {
+      await roleContext.addCookies([
+        { name: 'retro-os', value: '0', url: BASE },
+      ]);
+    }
+    const rolePage = await roleContext.newPage();
+    await rolePage.goto(`${BASE}/blog/graphql-enums-are-unsafe`);
+    if (mode === 'terminal') {
+      await rolePage.waitForFunction(() => window.__osReady === true);
+      // The Close button is the first stop inside the window.
+      await rolePage.focus('[role="dialog"] .retro-terminal-close');
+      await rolePage.keyboard.press('Shift+Tab');
+      isTabStop = await rolePage.evaluate(
+        () => document.activeElement.role === 'dialog',
+      );
+    }
+    const devtools = await roleContext.newCDPSession(rolePage);
+    const { nodes } = await devtools.send('Accessibility.getFullAXTree');
+    roles[mode] = nodes
+      .filter(
+        ({ ignored, role }) =>
+          !ignored && ['main', 'dialog'].includes(role?.value),
+      )
+      .map(({ role, properties }) =>
+        properties?.some(({ name, value }) => name === 'focusable' && value.value)
+          ? `${role.value}, focusable`
+          : role.value,
+      )
+      .join(' + ');
+    await roleContext.close();
+  }
+  check(
+    'a post is a dialog in the terminal, and the main content without windows',
+    roles.terminal === 'dialog, focusable' &&
+      isTabStop &&
+      roles.reader === 'main' &&
+      roles['no JavaScript'] === 'main',
+    JSON.stringify({ ...roles, isTabStop }),
+  );
+}
+
 // --- Maximized is a choice: an empty desktop must not turn it on ---
 {
   const tab = await context.newPage();
