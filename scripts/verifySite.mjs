@@ -952,6 +952,88 @@ check(
 );
 await page2.close();
 
+// --- Tag pages list their own posts in the terminal, like in reader mode ---
+{
+  const tagContext = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  const tagPage = await tagContext.newPage();
+  const wrong = [];
+  const expect = (state, condition) => condition || wrong.push(state);
+  const load = async (path) => {
+    await tagPage.goto(`${BASE}${path}`);
+    await tagPage.waitForFunction(() => window.__osReady === true);
+  };
+  const rows = () =>
+    tagPage.$$eval('[data-log-index]', (links) => links.map(({ href }) => href));
+  const selected = () =>
+    tagPage.getAttribute('.retro-terminal-row--selected', 'data-log-index');
+
+  // The first visit, with the intro, which writes the command again.
+  await load('/tags/react');
+  await tagPage.keyboard.press('Shift+Tab');
+  const command = await tagPage.textContent('.retro-terminal-prompt-cmd');
+  expect(`command: ${command.trim()}`, command.includes("--grep='#react'"));
+
+  const posts = await tagPage.$$eval('main h2', (titles) =>
+    titles.map((title) => title.closest('a').href),
+  );
+  expect(
+    `${(await rows()).length} rows for ${posts.length} posts`,
+    posts.length > 1 && (await rows()).join() === posts.join(),
+  );
+
+  // Rows are counted per page, so the archive keeps the one selected there,
+  // also when that happens in another tab while a tag page is open.
+  await load('/tags/react');
+  const homepage = await tagContext.newPage();
+  await homepage.goto(`${BASE}/`);
+  await homepage.waitForFunction(() => window.__osReady === true);
+  for (let row = 0; row < posts.length + 3; row += 1) {
+    await homepage.keyboard.press('ArrowDown');
+  }
+  const selectedBefore = String(posts.length + 3);
+  await homepage.close();
+  await tagPage.keyboard.press('ArrowDown');
+  await tagPage.keyboard.press('Alt+Enter');
+  await load('/tags/react');
+  expect('starts at the first post', (await selected()) === '0');
+  for (const _ of posts) await tagPage.keyboard.press('ArrowDown');
+  expect(
+    'the arrow keys stop at the last post',
+    (await selected()) === String(posts.length - 1),
+  );
+
+  // The last two leave out the lines above the list.
+  for (const [width, height] of [
+    [1400, 900],
+    [1000, 600],
+    [390, 667],
+  ]) {
+    await tagPage.setViewportSize({ width, height });
+    await load('/tags/react');
+    const line = tagPage.locator('[data-window-host] :has(> a[href="/"])');
+    expect(
+      `${width}x${height}: no visible tag and link to all posts`,
+      (await line.isVisible().catch(() => false)) &&
+        (await line.innerText()).includes('react'),
+    );
+  }
+  if (wrong.length === 0) {
+    await tagPage.click('[data-window-host] a[href="/"]');
+    await tagPage.waitForURL(`${BASE}/`);
+    await tagPage.waitForFunction(() => window.__osReady === true);
+    expect('all posts are back', (await rows()).length === POST_COUNT);
+    expect('the selected row is back', (await selected()) === selectedBefore);
+  }
+  check(
+    'a tag page lists its own posts in the terminal, and links to all of them',
+    wrong.length === 0,
+    wrong.join(' / '),
+  );
+  await tagContext.close();
+}
+
 // A link to a heading of another post opens that post at the heading, in a
 // window next to the current one.
 {

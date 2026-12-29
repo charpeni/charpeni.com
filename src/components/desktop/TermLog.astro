@@ -21,14 +21,19 @@ import type { TermPost } from '@/utils/retro';
  */
 
 type Props = {
+  /** The posts to list. */
   posts: TermPost[];
+  /** How many posts the whole archive has. */
+  total: number;
+  /** Set on a tag page, where `posts` are the ones with this tag. */
+  tag?: string;
   cursor: number;
   /** An H1 when the page is the archive. Later, desktopManager keeps the H1 on
    * the window in front. */
   titleTag: 'h1' | 'h2';
 };
 
-const { posts, cursor, titleTag: Title } = Astro.props;
+const { posts, total, tag, cursor, titleTag: Title } = Astro.props;
 
 const graph = computeGraph(posts, posts);
 const lanes = graph.activeBranches;
@@ -40,11 +45,13 @@ const laneColor = (branch: string) =>
 ---
 
 {/* Hidden, because small screens don't show the lines below. */}
-<Title class="sr-only">Nicolas Charpentier's blog posts</Title>
+<Title class="sr-only"
+  >Nicolas Charpentier's blog posts{tag && ` tagged ${tag}`}</Title
+>
 <div class="retro-terminal-agent">
   <div class="retro-terminal-agent-user">
     <span class="retro-terminal-agent-mark">›</span>
-    <span>List charpeni.com blog posts</span>
+    <span>List charpeni.com blog posts{tag && ` tagged ${tag}`}</span>
   </div>
   <div class="retro-terminal-agent-step">
     <span class="retro-terminal-agent-orb" aria-hidden="true"></span>
@@ -52,20 +59,28 @@ const laneColor = (branch: string) =>
   </div>
   <div class="retro-terminal-agent-tool">
     <div class="retro-terminal-agent-tool-name">
-      tool: archive.list_posts --format=git-log
+      tool: archive.list_posts {tag && `--tag=${tag} `}--format=git-log
     </div>
     <div class="retro-terminal-prompt-cmd">
-      $ git log --graph --oneline --all --date=short
+      $ git log --graph --oneline --all --date=short{tag && ` --grep='#${tag}'`}
     </div>
   </div>
 </div>
-<div class="retro-terminal-prompt-meta">
-  connected to charpeni.com · {posts.length} commits · 6 branches · HEAD at {
-    posts.length > 0 ? shortHash(posts[0].slug) : '—'
-  }
-</div>
+{
+  tag ? (
+    <div class="retro-terminal-prompt-meta retro-terminal-prompt-meta--tag">
+      <b>{posts.length}</b> of {total} commits tagged <b>{tag}</b> ·{' '}
+      <a href="/">all commits</a>
+    </div>
+  ) : (
+    <div class="retro-terminal-prompt-meta">
+      connected to charpeni.com · {posts.length} commits · 6 branches · HEAD at{' '}
+      {posts.length > 0 ? shortHash(posts[0].slug) : '—'}
+    </div>
+  )
+}
 <div class="retro-terminal-content" tabindex="0">
-  <div class="retro-terminal-log">
+  <div class="retro-terminal-log" data-log-tag={tag}>
     {
       posts.map((post, index) => {
         const row = graph.rows[index];

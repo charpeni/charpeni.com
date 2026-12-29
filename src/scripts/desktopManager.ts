@@ -263,6 +263,16 @@ function copyMarkdown(
     });
 }
 
+function readStoredState(): StoredDesktopState {
+  try {
+    return JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ?? '{}',
+    ) as StoredDesktopState;
+  } catch {
+    return {};
+  }
+}
+
 function readPostsIndex(): TermPost[] {
   const el = document.querySelector('[data-posts-index]');
   if (!el?.textContent) return [];
@@ -302,15 +312,7 @@ function setBody(el: HTMLElement, ...nodes: Array<Node | string>) {
 }
 
 function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
-  const storedState = (() => {
-    try {
-      return JSON.parse(
-        localStorage.getItem(STORAGE_KEY) ?? '{}',
-      ) as StoredDesktopState;
-    } catch {
-      return {};
-    }
-  })();
+  const storedState = readStoredState();
   const state = {
     windows: [] as Win[],
     focusedId: null as string | null,
@@ -351,6 +353,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   const rowEls = [
     ...desktopEl.querySelectorAll<HTMLElement>('[data-log-index]'),
   ];
+  /** The posts in the archive window, row by row. */
+  const logPosts = rowEls.flatMap(
+    (row) => posts.find((p) => p.slug === row.dataset.logSlug) ?? [],
+  );
+  /** A tag page lists only its own posts. The stored cursor is a row of the
+   * whole archive, so a tag page neither uses nor changes it. */
+  const isTagPage = desktopEl.querySelector('[data-log-tag]') !== null;
 
   const winById = (id: string) => state.windows.find((w) => w.id === id);
   const nextZ = () => ++zCounter;
@@ -359,7 +368,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ cursor: state.cursor, maximized: state.maximized }),
+        JSON.stringify({
+          // Read again, because another tab can have changed it.
+          cursor: isTagPage ? readStoredState().cursor : state.cursor,
+          maximized: state.maximized,
+        }),
       );
     } catch {
       /* private mode */
@@ -1173,7 +1186,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     next: number,
     options?: { scroll?: boolean; moveFocus?: boolean },
   ) {
-    state.cursor = clampCursor(next, posts.length);
+    state.cursor = clampCursor(next, logPosts.length);
     for (const row of rowEls) {
       const selected = Number(row.dataset.logIndex) === state.cursor;
       row.classList.toggle('retro-terminal-row--selected', selected);
@@ -1193,14 +1206,14 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
     const branchDisplay = desktopEl.querySelector('[data-status-branch]');
     if (branchDisplay) {
-      const post = posts[state.cursor];
+      const post = logPosts[state.cursor];
       branchDisplay.textContent = (post && branchOf(post)) || 'main';
     }
     const selectedDisplay = desktopEl.querySelector('[data-status-selected]');
     if (selectedDisplay) {
       selectedDisplay.textContent = String(state.cursor + 1);
     }
-    persistState();
+    if (!isTagPage) persistState();
   }
 
   // --- Adopt server-rendered windows ---
@@ -1225,12 +1238,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   // Initial cursor: a deep-linked post wins over the stored cursor.
   {
     const match = location.pathname.match(/^\/blog\/([^/.]+)$/);
-    let initial = match ? posts.findIndex((p) => p.slug === match[1]) : -1;
+    let initial = match ? logPosts.findIndex((p) => p.slug === match[1]) : -1;
     if (
       initial < 0 &&
+      !isTagPage &&
       typeof storedState.cursor === 'number' &&
       storedState.cursor >= 0 &&
-      storedState.cursor < posts.length
+      storedState.cursor < logPosts.length
     ) {
       initial = storedState.cursor;
     }
@@ -1571,7 +1585,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
           event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
         if (!onArchive || modified) return;
         event.preventDefault();
-        const post = posts[row ? Number(row.dataset.logIndex) : state.cursor];
+        const post =
+          logPosts[row ? Number(row.dataset.logIndex) : state.cursor];
         if (post) openShow(post.slug);
       }
     } else if (
@@ -1708,7 +1723,7 @@ function playAgentIntro(desktopEl: HTMLElement) {
 
   const DOTS = '<span class="retro-terminal-agent-dots" aria-hidden="true"></span>';
   const DONE_STEP = step.textContent ?? 'Archive mapped to commit log';
-  const DONE_CMD = '$ git log --graph --oneline --all --date=short';
+  const DONE_CMD = cmd.innerHTML.trim();
 
   const loading = document.createElement('div');
   loading.className = 'retro-terminal-content retro-terminal-content--loading';
@@ -1756,7 +1771,7 @@ function playAgentIntro(desktopEl: HTMLElement) {
     }
     step!.textContent = DONE_STEP;
     tool!.classList.remove('retro-terminal-agent-tool--pending');
-    cmd!.textContent = DONE_CMD;
+    cmd!.innerHTML = DONE_CMD;
     loading.remove();
     meta!.style.removeProperty('display');
     content!.style.removeProperty('display');
