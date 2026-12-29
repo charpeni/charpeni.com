@@ -1659,6 +1659,8 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
       [early.left] = await tab.evaluate(scrollState);
       await tab.goto(`${BASE}/contact`, { waitUntil: 'commit' });
       release();
+      // Chromium refuses to go back while it still switches to the new page.
+      await tab.waitForLoadState('load');
       await tab.goBack();
     }
     await tab.waitForTimeout(1000);
