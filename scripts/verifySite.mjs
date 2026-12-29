@@ -2083,6 +2083,43 @@ check(
 );
 await introContext.close();
 
+// It holds back the list of posts, so it has to be short, and it has no place
+// behind another window.
+{
+  const played = {};
+  for (const path of ['/', '/blog/graphql-enums-are-unsafe', '/contact']) {
+    const freshContext = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+    });
+    const fresh = await freshContext.newPage();
+    await fresh.addInitScript(() => {
+      new MutationObserver(() => {
+        const isPlaying =
+          document.querySelector('.retro-terminal-content--loading') !== null;
+        if (isPlaying) window.__introStart ??= performance.now();
+        else if (window.__introStart) window.__introEnd ??= performance.now();
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await fresh.goto(`${BASE}${path}`);
+    await fresh.waitForFunction(() => window.__osReady === true);
+    played[path] = await fresh.evaluate(() => window.__introStart !== undefined);
+    if (path === '/') {
+      await fresh.waitForFunction(() => window.__introEnd);
+      played[path] = await fresh.evaluate(() =>
+        Math.round(window.__introEnd - window.__introStart),
+      );
+    }
+    await freshContext.close();
+  }
+  check(
+    'the intro takes under 2 s, and only plays when the archive is in front',
+    played['/'] < 2000 &&
+      played['/blog/graphql-enums-are-unsafe'] === false &&
+      played['/contact'] === false,
+    JSON.stringify(played),
+  );
+}
+
 // --- Desktop wallpaper: paints and geometry across size + density ---
 // `viewport: null` leaves the density alone, and the override is cleared
 // between steps: Chromium only reports the first density override.
