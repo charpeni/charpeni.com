@@ -681,6 +681,54 @@ const h1s = () =>
   await h1Context.close();
 }
 
+// --- Images in posts: the space they get has the shape of the file ---
+// They load when the reader gets near them. In any other shape, the text below
+// jumps at that moment, or the terminal mode squashes the image. The requests
+// stay open, because a failed image shows its alt text instead.
+const imagePage = await context.newPage();
+await imagePage.route(/\/(?:static\/images|_opt)\//, () => {});
+const wrongShapes = [];
+for (const slug of slugs) {
+  const source = readFileSync(
+    new URL(`../posts/${slug}.mdx`, import.meta.url),
+    'utf8',
+  );
+  if (!source.includes('<Image')) continue;
+  await imagePage.goto(`${BASE}/blog/${slug}`, {
+    waitUntil: 'domcontentloaded',
+  });
+  for (const mode of ['terminal', 'reader']) {
+    const boxes = await imagePage.evaluate((reader) => {
+      document.documentElement.toggleAttribute('data-reader', reader);
+      return Array.from(
+        document.querySelectorAll('.prose img[src^="/static/"]'),
+        (img) => {
+          const { width, height } = img.getBoundingClientRect();
+          return { src: img.getAttribute('src'), width, height };
+        },
+      );
+    }, mode === 'reader');
+    if (boxes.length === 0) wrongShapes.push(`${slug}: no images`);
+    for (const { src, width, height } of boxes) {
+      const file = imageSize(
+        readFileSync(new URL(`../public${src}`, import.meta.url)),
+      );
+      const expected = (width * file.height) / file.width;
+      if (width === 0 || Math.abs(height - expected) >= 1) {
+        wrongShapes.push(
+          `${src} in ${mode} mode: ${Math.round(width)}x${Math.round(height)}, file is ${file.width}x${file.height}`,
+        );
+      }
+    }
+  }
+}
+check(
+  'every image in a post gets a space with the shape of its file',
+  wrongShapes.length === 0,
+  wrongShapes.join('; '),
+);
+await imagePage.close();
+
 // --- Tier 4: soft term-close (minimize + launcher, no reload) ---
 await page.evaluate(() => {
   window.__probe = 'alive';
