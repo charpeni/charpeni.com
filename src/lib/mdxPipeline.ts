@@ -13,6 +13,9 @@ import { visit } from 'unist-util-visit';
 
 import { rehypeMermaid } from './mermaidDiagrams.ts';
 
+type ShikiTransformer = ReturnType<typeof transformerTwoslash>;
+type ShikiOptions = Parameters<NonNullable<ShikiTransformer['preprocess']>>[1];
+
 /**
  * The MDX rehype pipeline, ported verbatim from the Next.js site's
  * utils/mdx.ts (which fed next-mdx-remote's serialize()). Astro's built-in
@@ -109,9 +112,7 @@ function createTwoslashRenderer() {
   return renderer;
 }
 
-type ShikiTransformerOptions = { meta?: { __raw?: string } };
-
-function isTwoslash(options: ShikiTransformerOptions) {
+function isTwoslash(options: ShikiOptions) {
   return options.meta?.__raw?.split(/\s+/).includes('twoslash') ?? false;
 }
 
@@ -143,14 +144,14 @@ function extractCopyableTwoslashCode(code: string) {
     .join('\n');
 }
 
-function transformerTwoslashCopySource() {
+function transformerTwoslashCopySource(): ShikiTransformer[] {
   let copySource: string | undefined;
 
   return [
     {
       name: 'capture-twoslash-copy-source',
-      enforce: 'pre' as const,
-      preprocess(code: string, options: ShikiTransformerOptions) {
+      enforce: 'pre',
+      preprocess(code, options) {
         if (isTwoslash(options)) {
           copySource = extractCopyableTwoslashCode(code);
         }
@@ -158,18 +159,12 @@ function transformerTwoslashCopySource() {
     },
     {
       name: 'attach-twoslash-copy-source',
-      enforce: 'post' as const,
-      root(node: {
-        children: Array<{
-          type: string;
-          tagName?: string;
-          children?: unknown[];
-        }>;
-      }) {
+      enforce: 'post',
+      root(node) {
         const pre = node.children.find(
           (child) => child.type === 'element' && child.tagName === 'pre',
         );
-        if (copySource === undefined || !pre?.children) return;
+        if (copySource === undefined || pre?.type !== 'element') return;
 
         pre.children.push({
           type: 'element',
@@ -186,10 +181,10 @@ function transformerTwoslashCopySource() {
   ];
 }
 
-function normalizeInlineTwoslashQueries() {
+function normalizeInlineTwoslashQueries(): ShikiTransformer {
   return {
     name: 'normalize-inline-twoslash-queries',
-    preprocess(code: string, options: ShikiTransformerOptions) {
+    preprocess(code, options) {
       if (!isTwoslash(options)) return;
 
       // `[^\S\r\n]` is `\s` without CR and LF. With `\s`, a query on the next
@@ -259,9 +254,9 @@ const READER_THEME = {
 };
 
 /** The role of a token as a class, instead of one more color in its style. */
-const transformerReaderRoles = {
+const transformerReaderRoles: ShikiTransformer = {
   name: 'reader-roles',
-  span(node: { properties: Record<string, unknown> }) {
+  span(node) {
     const style = String(node.properties.style ?? '');
     const [declaration, role] =
       style.match(/;?--shiki-reader:var\(--code-(\w+)\)/) ?? [];

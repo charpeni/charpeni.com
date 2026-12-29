@@ -21,6 +21,8 @@ import { create as createFont } from 'fontkit';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { Font } from 'fontkit';
+
 export const WIDTH = 1200;
 export const HEIGHT = 630;
 
@@ -42,7 +44,7 @@ export const COLORS = {
 };
 
 async function loadFont(file: string) {
-  return createFont(await readFile(path.join(FONTS_DIR, file)));
+  return createFont(await readFile(path.join(FONTS_DIR, file))) as Font;
 }
 export const mono = await loadFont('JetBrainsMono-Regular.woff2');
 export const monoBold = await loadFont('JetBrainsMono-Bold.woff2');
@@ -53,7 +55,7 @@ export const monoBold = await loadFont('JetBrainsMono-Bold.woff2');
  * into place and flip Y (SVG points down) with a negative scale.
  */
 export function textToPaths(
-  font: ReturnType<typeof createFont>,
+  font: Font,
   text: string,
   {
     x,
@@ -89,7 +91,7 @@ export function textToPaths(
 
 /** Advance width of one character — uniform, since the face is monospaced. */
 export function charWidth(
-  font: ReturnType<typeof createFont>,
+  font: Font,
   fontSize: number,
 ): number {
   const run = font.layout('0');
@@ -125,11 +127,14 @@ export function truncate(text: string, columns: number): string {
 // via textToPaths, so it never lands in XML text content. Escaping it would
 // render the entities literally (`&lt;blog@…&gt;`).
 
+/** One line of small text on a card. */
+export type CardLine = { label?: string; value: string; accent?: boolean };
+
 export type CardOptions = {
   /** Text in the title bar, e.g. `git show 3e239de — Post Title`. */
   windowTitle: string;
   /** Monospace lines above the headline (commit/Author/Date/Size). */
-  metaLines: { label?: string; value: string; accent?: boolean }[];
+  metaLines: CardLine[];
   /** The large headline, wrapped across up to 4 lines. */
   headline: string;
   /** Left-hand status-bar text. */
@@ -137,7 +142,7 @@ export type CardOptions = {
   /** Right-hand status-bar text. */
   statusRight: string;
   /** Lines under the headline (role, stack) — used by the default card. */
-  footLines?: { value: string; accent?: boolean }[];
+  footLines?: Omit<CardLine, 'label'>[];
   /** Override the window rect to leave desktop room for `desktopExtras`. */
   win?: { x: number; y: number; w: number; h: number };
   /** Raw SVG painted on the desktop behind the window (e.g. profile icon). */
