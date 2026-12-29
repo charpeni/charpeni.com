@@ -6,12 +6,10 @@
  * that block it is.
  */
 
-const PLACE_KEY = 'retro-reading-place:v1';
-
-type Place = { path: string; block: number; progress: number };
+type Place = { block: number; progress: number };
 
 /** The parts of a post, which are the same in both modes. */
-function blocksOf(root: ParentNode): NodeListOf<Element> {
+function blocksOf(root: ParentNode): NodeListOf<HTMLElement> {
   return root.querySelectorAll(
     '.retro-terminal-prose > *, .retro-terminal-comments',
   );
@@ -26,51 +24,54 @@ export function savePlace(scroller: Element) {
     const rect = el.getBoundingClientRect();
     if (rect.height === 0) continue;
     if (rect.top > top) break;
-    const progress = Math.min(1, (top - rect.top) / rect.height);
-    place = { path: location.pathname, block, progress };
+    place = { block, progress: Math.min(1, (top - rect.top) / rect.height) };
   }
   // Still in the title, and the next page starts there anyway.
   if (!place) return;
-  try {
-    sessionStorage.setItem(PLACE_KEY, JSON.stringify(place));
-    // Or the browser scrolls the next page to where this one was: the top.
-    history.scrollRestoration = 'manual';
-  } catch {
-    /* private mode */
-  }
+  // In the history entry, so that only a reload of this page finds it, and not
+  // a later visit when this reload is cancelled.
+  history.replaceState({ ...history.state, readingPlace: place }, '');
+}
+
+function resetScrollRestoration() {
+  history.scrollRestoration = 'auto';
 }
 
 export function restorePlace() {
-  let place: Place | null = null;
-  try {
-    place = JSON.parse(sessionStorage.getItem(PLACE_KEY) ?? 'null');
-    sessionStorage.removeItem(PLACE_KEY);
-  } catch {
-    /* private mode */
-  }
-  if (place?.path !== location.pathname) return;
-  const { block, progress } = place;
+  const place: Place | undefined = history.state?.readingPlace;
+  if (!place) return;
+  history.replaceState(null, '');
+  const el = blocksOf(document)[place.block];
+  if (!el) return;
+
   const goToPlace = () => {
-    const rect = blocksOf(document)[block]?.getBoundingClientRect();
-    if (!rect) return;
+    const rect = el.getBoundingClientRect();
     window.scrollBy({
-      top: rect.top + rect.height * progress,
+      top: rect.top + rect.height * place.progress,
       // The page scrolls smoothly by default.
       behavior: 'instant',
     });
   };
   goToPlace();
+  // The Tab key continues from here. Otherwise it goes to the first button of
+  // the page, and scrolls back up to it. A passage isn't a control, so it
+  // doesn't get a focus ring.
+  if (!el.hasAttribute('tabindex')) {
+    el.tabIndex = -1;
+    el.style.outline = 'none';
+  }
+  el.focus({ preventScroll: true });
+
   // Reader mode's own font can arrive later, and moves the text. Browsers with
   // scroll anchoring follow it, and the reader can have scrolled by then.
   const { scrollY } = window;
   void document.fonts.ready.then(() => {
     if (window.scrollY === scrollY) goToPlace();
   });
-  // Back to normal, once the browser is past the point where it would scroll:
-  // right after the load event.
-  window.addEventListener('load', () => {
-    setTimeout(() => {
-      history.scrollRestoration = 'auto';
-    });
-  });
+
+  // Right after the load event, the browser would scroll to where the previous
+  // page was: the top. Only then, because this setting also covers Back.
+  history.scrollRestoration = 'manual';
+  window.addEventListener('load', () => setTimeout(resetScrollRestoration));
+  window.addEventListener('pagehide', resetScrollRestoration);
 }

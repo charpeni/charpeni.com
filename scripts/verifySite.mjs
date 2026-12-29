@@ -1380,9 +1380,12 @@ check(
 await deepReader.close();
 
 // --- Switching to reader mode keeps the place in a post ---
+// Runs in the page.
+const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
 {
   const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
   const distances = {};
+  let afterTab;
   for (const [state, path, share] of [
     ['post', `/blog/${slug}`, 0.6],
     ['post at a heading', `/blog/${slug}#npm`, 0.2],
@@ -1433,6 +1436,11 @@ await deepReader.close();
       const { top, height } = block.getBoundingClientRect();
       return Math.round(top + height * at.progress);
     }, place);
+    if (state === 'post') {
+      await tab.keyboard.press('Tab');
+      await tab.waitForTimeout(600);
+      afterTab = await tab.evaluate(() => Math.round(scrollY));
+    }
     await placeContext.close();
   }
   check(
@@ -1443,6 +1451,80 @@ await deepReader.close();
     ),
     `px from the same spot: ${JSON.stringify(distances)}`,
   );
+  check(
+    'after that switch, the Tab key continues from there',
+    // Not from the first button of the page, which is at the top.
+    afterTab > 900,
+    `${afterTab}px down the page`,
+  );
+}
+{
+  const path =
+    '/blog/protecting-against-compromised-packages-with-minimum-release-age';
+  const openHalfway = async () => {
+    const leaveContext = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+    });
+    const tab = await leaveContext.newPage();
+    await tab.goto(`${BASE}${path}`);
+    await tab.waitForFunction(() => window.__osReady === true);
+    await tab.$eval('.retro-terminal-show-scroll', (el) => {
+      el.scrollTop = el.scrollHeight / 2;
+    });
+    return tab;
+  };
+  // Leaving before the page has loaded.
+  const early = await openHalfway();
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  await early.route('**/nicolas_charpentier*', async (route) => {
+    await held;
+    await route.continue().catch(() => {});
+  });
+  await early.click('[data-reader-mode]');
+  await early.waitForFunction(
+    () =>
+      document.documentElement.dataset.reader === 'true' &&
+      document.readyState === 'interactive',
+  );
+  await early.waitForTimeout(300);
+  await early.evaluate(() => scrollBy({ top: 900, behavior: 'instant' }));
+  const [left] = await early.evaluate(scrollState);
+  await early.goto(`${BASE}/contact`, { waitUntil: 'commit' });
+  release();
+  await early.goBack();
+  await early.waitForTimeout(800);
+  const [back, restoration] = await early.evaluate(scrollState);
+  check(
+    'Back returns to the place in reader mode, also when the page was loading',
+    left >= 900 && Math.abs(back - left) <= 100 && restoration === 'auto',
+    JSON.stringify({ left, back, restoration }),
+  );
+  await early.context().close();
+
+  // An empty response cancels the switch, like the Stop button.
+  const cancelled = await openHalfway();
+  await cancelled.route(
+    `**${path}`,
+    (route) => route.fulfill({ status: 204 }),
+    { times: 1 },
+  );
+  await cancelled.click('[data-reader-mode]');
+  await cancelled.waitForTimeout(300);
+  const isCancelled = await cancelled.evaluate(
+    () => document.documentElement.dataset.reader !== 'true',
+  );
+  await cancelled.goto(`${BASE}${path}?from=bookmark`);
+  await cancelled.waitForTimeout(800);
+  const later = await cancelled.evaluate(scrollState);
+  check(
+    'a later visit to a post starts at the top when the switch was cancelled',
+    isCancelled && later[0] === 0 && later[1] === 'auto',
+    JSON.stringify({ isCancelled, later }),
+  );
+  await cancelled.context().close();
 }
 
 // --- Reader mode: text has a contrast of 4.5:1 or more (WCAG AA) ---
