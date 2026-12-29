@@ -2558,6 +2558,7 @@ check(
     ['/blog/rss.xml?retro=1', {}, '200'],
     ['/blog/rss%2exml?retro=1', {}, '307'],
     [`${mdPost}/content/?retro=1`, {}, '307'],
+    [`${mdPost}//content?retro=1`, {}, '307'],
     [`${mdPost}?retro=1`, { form: { other: '' } }, '405'],
   ]) {
     const { result, cookie } = await negotiate(path, browserAccept, {

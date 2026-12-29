@@ -127,9 +127,11 @@ const worker = {
     const markdownPath = markdownPathFor(pathname);
     // The rest is the same for everyone: the API, what the terminal fetches for
     // its windows, and files such as the feed. No page has an escaped character
-    // in its address.
+    // or a double slash in its address.
     const isPage =
-      !/^\/(?:api|partials)\/|^\/blog\/[^/]+\/content\/?$|[.%]/.test(pathname);
+      !/^\/(?:api|partials)\/|^\/blog\/[^/]+\/content\/?$|[.%]|\/\//.test(
+        pathname,
+      );
 
     if (isPage) {
       const mode = await postedMode(request);
