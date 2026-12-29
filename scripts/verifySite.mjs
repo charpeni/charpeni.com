@@ -1379,6 +1379,72 @@ check(
 );
 await deepReader.close();
 
+// --- Switching to reader mode keeps the place in a post ---
+{
+  const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
+  const distances = {};
+  for (const [state, path, share] of [
+    ['post', `/blog/${slug}`, 0.6],
+    ['post at a heading', `/blog/${slug}#npm`, 0.2],
+    ['post opened from the archive', '/', 0.4],
+    ['start of a post', `/blog/${slug}`, 0],
+  ]) {
+    const placeContext = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+    });
+    await placeContext.addInitScript(() => {
+      localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+    });
+    const tab = await placeContext.newPage();
+    await tab.goto(`${BASE}${path}`);
+    await tab.waitForFunction(() => window.__osReady === true);
+    if (path === '/') {
+      await tab.locator(`[data-log-slug="${slug}"]`).dispatchEvent('dblclick');
+    }
+    const scroller = tab.locator(
+      `[data-retro-window-id="show:${slug}"] .retro-terminal-show-scroll`,
+    );
+    await scroller.locator('.retro-terminal-prose').waitFor();
+    // The block at the top of the view, and how far down that block it is.
+    const place = await scroller.evaluate((el, part) => {
+      el.scrollTop = part * (el.scrollHeight - el.clientHeight);
+      const { top } = el.getBoundingClientRect();
+      const blocks = [...el.querySelectorAll('.retro-terminal-prose > *')];
+      const index = blocks.findLastIndex(
+        (block) => block.getBoundingClientRect().top <= top,
+      );
+      if (index === -1) return null;
+      const rect = blocks[index].getBoundingClientRect();
+      return { index, progress: Math.min(1, (top - rect.top) / rect.height) };
+    }, share);
+    await Promise.all([
+      tab.waitForEvent('load'),
+      tab.click('[data-reader-mode]'),
+    ]);
+    // The browser scrolls to its own idea of the place after the load event.
+    await tab.waitForTimeout(800);
+    distances[state] = await tab.evaluate(async (at) => {
+      await document.fonts.ready;
+      if (document.documentElement.dataset.reader !== 'true') return null;
+      if (!at) return Math.round(scrollY);
+      const block = document.querySelectorAll('.retro-terminal-prose > *')[
+        at.index
+      ];
+      const { top, height } = block.getBoundingClientRect();
+      return Math.round(top + height * at.progress);
+    }, place);
+    await placeContext.close();
+  }
+  check(
+    'switching to reader mode keeps the place in a post',
+    Object.values(distances).every(
+      // Text that moves when the font arrives can be a few lines off.
+      (distance) => distance !== null && Math.abs(distance) <= 100,
+    ),
+    `px from the same spot: ${JSON.stringify(distances)}`,
+  );
+}
+
 // --- Reader mode: text has a contrast of 4.5:1 or more (WCAG AA) ---
 // axe doesn't judge gradient text, nor the colors of links on hover.
 const contrastIssues = [];
