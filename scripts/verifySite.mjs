@@ -2002,10 +2002,10 @@ check(
 
 // --- Live code editors in the phone layout: the preview is below the code ---
 {
-  const short = [];
+  const wrong = [];
   for (const [width, height] of [
     [390, 844],
-    [844, 390],
+    [667, 375],
   ]) {
     const phoneContext = await browser.newContext({
       viewport: { width, height },
@@ -2015,23 +2015,29 @@ check(
     const phone = await phoneContext.newPage();
     await phone.goto(`${BASE}/blog/dont-blindly-use-usetransition-everywhere`);
     const editors = phone.locator('.sandpackContainer:not(.sandpackContainer *)');
-    for (const editor of await editors.all()) {
+    for (const [index, editor] of (await editors.all()).entries()) {
       await editor.scrollIntoViewIfNeeded();
-      const preview = editor.locator('.sp-preview');
-      await preview.waitFor({ state: 'attached' });
+      const frame = editor.locator('.sp-preview iframe');
+      await frame.waitFor({ state: 'attached' });
       const code = await editor.locator('.sp-code-editor').boundingBox();
-      const box = await preview.boundingBox();
-      if (box.height < 300 || box.y < code.y + code.height) {
-        short.push(`${width}px: ${Math.round(box.width)}x${Math.round(box.height)}`);
+      // The frame is never 0 px high, the box that cuts it off can be.
+      const preview = await editor.locator('.sp-preview').boundingBox();
+      const shown = preview && (await frame.isVisible()) ? preview.height : 0;
+      const gap = preview ? preview.y - code.y - code.height : 0;
+      // On a short screen, some of the page stays in reach to scroll it.
+      if (shown < 200 || shown > height * 0.75 || gap < -1) {
+        wrong.push(
+          `${width}px, editor ${index + 1}: ${Math.round(shown)}px high, ${Math.round(gap)}px below the code`,
+        );
       }
     }
-    if ((await editors.count()) === 0) short.push(`${width}px: no editors`);
+    if ((await editors.count()) === 0) wrong.push(`${width}px: no editors`);
     await phoneContext.close();
   }
   check(
     'on phones, the previews of the live code editors are visible below the code',
-    short.length === 0,
-    short.join(', '),
+    wrong.length === 0,
+    wrong.join(', '),
   );
 }
 

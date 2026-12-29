@@ -1268,9 +1268,10 @@ html:not([data-reader]) {
     width: 100% !important;
   }
   /* Next to the code it grows from 0, below the code there is nothing to grow
-     into: use its own height. */
+     into: use its own height, with room to scroll past it on short screens. */
   .retro-terminal-prose .sp-layout > .sp-preview {
     flex: none;
+    max-height: 70svh;
   }
 }
 .retro-terminal-prose :not(pre) > code {
