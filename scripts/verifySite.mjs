@@ -359,7 +359,6 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
     localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
   });
   const tablet = await touchContext.newPage();
-  // By slug: posts with interactive examples open with a page load instead.
   const row = tablet.locator(
     '[data-log-slug="the-bun-lockfile-gap-when-ci-passes-with-the-old-version"]',
   );
@@ -458,30 +457,10 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
     );
   }
   const afterClose = await openPosts();
-  // A post with Sandpack editors replaces the document. That has to wait for
-  // the second tap too, which would otherwise land on the new one.
-  const sandpackRow = tablet.locator(
-    '[data-log-slug="dont-blindly-use-usetransition-everywhere"]',
-  );
-  await sandpackRow.scrollIntoViewIfNeeded();
-  await tablet.evaluate(() => {
-    document.addEventListener('click', (event) => {
-      sessionStorage.setItem('tapped-at', performance.timeOrigin + event.timeStamp);
-    }, { capture: true, once: true });
-  });
-  const reloaded = tablet.waitForEvent('load', { timeout: 10_000 }).then(
-    () => true,
-    () => false,
-  );
-  await sandpackRow.tap({ timeout: 5_000 }).catch(() => {});
-  const loadedAgain = await reloaded;
-  const delay = await tablet.evaluate(
-    () => performance.timeOrigin - Number(sessionStorage.getItem('tapped-at')),
-  );
   check(
-    'a tap elsewhere works right away, and a full page load waits for a double tap',
-    close !== null && afterClose === 0 && loadedAgain && delay >= 390,
-    JSON.stringify({ afterClose, loadedAgain, delay: Math.round(delay) }),
+    'a tap elsewhere works right away',
+    close !== null && afterClose === 0,
+    JSON.stringify({ afterClose }),
   );
   // On a wide screen the post opens beside the row, and the second tap lands on
   // the archive again. That must not bring the archive back to the front.
@@ -494,6 +473,7 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
     await tablet.waitForFunction(() => window.__osReady === true);
     const wideRow = tablet.locator(`[data-log-slug="${slug}"]`);
     await wideRow.scrollIntoViewIfNeeded();
+    await tablet.evaluate(() => (window.__samePage = true));
     const box = await wideRow.boundingBox();
     const [left, top] = [box.x + 8, box.y + box.height / 2];
     await tablet.touchscreen.tap(left, top);
@@ -505,16 +485,16 @@ await page.screenshot({ path: 'docs/desktop-post-window.png' });
       [left, top],
     );
     await tablet.touchscreen.tap(left, top);
-    await tablet.waitForTimeout(1_500);
-    await tablet.waitForFunction(() => window.__osReady === true);
+    await openPosts();
     const after = await tablet.evaluate(() => [
       document.querySelector('.retro-terminal-window--active')?.dataset
         .retroWindowId,
       location.pathname,
+      window.__samePage,
     ]);
     check(
       `a double tap on a row that stays visible opens ${slug}`,
-      under === slug && after.join() === `show:${slug},/blog/${slug}`,
+      under === slug && after.join() === `show:${slug},/blog/${slug},true`,
       JSON.stringify({ under, after }),
     );
   }
@@ -1146,11 +1126,11 @@ await page2.close();
   const clickLink = (id) =>
     tab.click(`.retro-terminal-window--active a[href="${post}#${id}"]`);
   /** Hold a post's content back until the returned function is called. */
-  const holdContent = async (path = post) => {
+  const holdContent = async () => {
     let release;
     const held = new Promise((resolve) => (release = resolve));
     await tab.route(
-      `**${path}/content`,
+      `**${post}/content`,
       async (route) => {
         await held;
         await route.continue();
@@ -1164,7 +1144,7 @@ await page2.close();
       .locator(`[data-window-content] #${id}`)
       .waitFor({ state: 'attached', timeout: 10_000 })
       .catch(() => {});
-  const isAtHeading = async (id, content = '[data-window-content]') => {
+  const isAtHeading = async (id) => {
     // The reveal is synchronous once the content is in; leave room for a frame.
     await tab.waitForTimeout(300);
     return tab.evaluate((heading) => {
@@ -1179,7 +1159,7 @@ await page2.close();
             scroller.getBoundingClientRect().top,
         ) < 40
       );
-    }, `${content} #${id}`);
+    }, `[data-window-content] #${id}`);
   };
   const currentUrl = () =>
     tab.evaluate(() => location.pathname + location.hash);
@@ -1249,35 +1229,22 @@ await page2.close();
     );
   }
 
-  // Posts with Sandpack editors replace the page instead, and have to land on
-  // the heading as well, here after another post was in front for a while. No
-  // post links to a heading of one yet, so point an existing link at it.
+  // A post with Sandpack editors is no exception. No post links to a heading of
+  // one yet, so point an existing link at it.
   const sandpackPost = '/blog/dont-blindly-use-usetransition-everywhere';
   await openSource();
-  release = await holdContent(sandpackPost);
   await tab.evaluate(
     ([href, to]) =>
       document.querySelector(`.prose a[href="${href}"]`).setAttribute('href', to),
     [`${post}#yarn-berry`, `${sandpackPost}#better-solutions`],
   );
   await tab.click(`.prose a[href^="${sandpackPost}"]`);
-  await tab.goBack();
-  await tab.keyboard.press('Escape');
-  const pageLoad = tab.waitForEvent('load', { timeout: 10_000 }).then(
-    () => true,
-    () => false,
-  );
-  release();
-  const loadedAsPage = await pageLoad;
-  await tab.waitForFunction(() => window.__osReady === true);
+  await contentLoaded('better-solutions');
   check(
-    'a Sandpack post that loads as a full page is at its #heading too',
-    loadedAsPage &&
-      (await isAtHeading(
-        'better-solutions',
-        '.retro-terminal-prose:not([data-window-content] *)',
-      )) &&
-      (await currentUrl()) === `${sandpackPost}#better-solutions`,
+    'a Sandpack post opens next to the current window, at its #heading too',
+    (await isAtHeading('better-solutions')) &&
+      (await currentUrl()) === `${sandpackPost}#better-solutions` &&
+      (await sourceWindow.count()) === 1,
   );
   await tab.close();
 }
@@ -1289,20 +1256,26 @@ await sp.goto(`${BASE}/blog/dont-blindly-use-usetransition-everywhere`, {
   waitUntil: 'networkidle',
 });
 /**
- * Scroll whichever container actually scrolls. In terminal mode the desktop
- * is `position:fixed; overflow:hidden`, so the article scrolls inside
- * `.retro-terminal-show-scroll`, not the window.
+ * Scroll to each editor of a post and wait there until it is ready. They only
+ * watch for the viewport once React runs, so scrolling past them could be too
+ * early. Returns how many got ready.
  */
-const scrollThrough = (tab) =>
-  tab.evaluate(async () => {
-    const box = document.querySelector('.retro-terminal-show-scroll');
-    const target = box ?? document.scrollingElement;
-    const height = box ? box.scrollHeight : document.body.scrollHeight;
-    for (let y = 0; y <= height; y += 400) {
-      target.scrollTo(0, y);
-      await new Promise((resolve) => setTimeout(resolve, 80));
-    }
-  });
+const mountEditors = async (tab) => {
+  let ready = 0;
+  const embeds = tab.locator('.sandpackContainer:has(> astro-island)');
+  for (const embed of await embeds.all()) {
+    await embed.evaluate((el) => el.scrollIntoView());
+    ready += await embed
+      .locator('.cm-editor')
+      .first()
+      .waitFor({ timeout: 15_000 })
+      .then(
+        () => 1,
+        () => 0,
+      );
+  }
+  return ready;
+};
 
 // The editors are lazy by design: SandpackReact gates the ~270KB CodeMirror
 // import on an IntersectionObserver so it stays out of the critical path.
@@ -1311,41 +1284,56 @@ check(
   'deep link: Sandpack defers the below-fold editors',
   (await sp.locator('.sp-wrapper').count()) === 0,
 );
-await scrollThrough(sp);
-await sp.waitForFunction(
-  () => document.querySelectorAll('.sp-wrapper').length >= 4,
-  undefined,
-  { timeout: 60_000 },
-);
 check(
   'deep link: every Sandpack editor mounts once scrolled to (React root)',
-  (await sp.locator('.sp-wrapper').count()) >= 4,
+  (await mountEditors(sp)) === 4,
 );
 await sp.goto(`${BASE}/`, { waitUntil: 'networkidle' });
 await sp.waitForFunction(() => window.__osReady === true);
-await sp.evaluate(() => {
-  const row = [...document.querySelectorAll('[data-log-slug]')].find(
-    (x) => x.dataset.logSlug === 'dont-blindly-use-usetransition-everywhere',
+const spDevTools = await context.newCDPSession(sp);
+// Opening it must not load the page again, which would close every other window
+// and flicker. A second time, the scripts that start the editors already ran.
+for (const time of ['first', 'second']) {
+  await sp.evaluate(() => {
+    window.__samePage = true;
+    document
+      .querySelector(
+        '[data-log-slug="dont-blindly-use-usetransition-everywhere"]',
+      )
+      .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  });
+  await sp
+    .locator('[data-retro-window-id^="show:"] astro-island')
+    .first()
+    .waitFor({ state: 'attached' });
+  // Same lazy contract inside a terminal-opened window, where the scroll
+  // container is the window body rather than the document.
+  const ready = await mountEditors(sp);
+  const samePage = await sp.evaluate(() => window.__samePage === true);
+  check(
+    `terminal-opened window: Sandpack editors mount without a page load, the ${time} time`,
+    ready === 4 && samePage,
+    JSON.stringify({ ready, samePage }),
   );
-  row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-});
-// Same lazy contract inside a terminal-opened window, where the scroll
-// container is the window body rather than the document.
-await sp.waitForSelector('[data-retro-window-id^="show:"] .sandpackContainer');
-await scrollThrough(sp);
-await sp.waitForFunction(
-  () =>
-    document.querySelectorAll('[data-retro-window-id^="show:"] .sp-wrapper')
-      .length >= 4,
-  undefined,
-  { timeout: 60_000 },
-);
-check(
-  'terminal-opened window: Sandpack editors mount on scroll too',
-  (await sp
-    .locator('[data-retro-window-id^="show:"] .sp-wrapper')
-    .count()) >= 4,
-);
+  const editorsLeft = await sp.evaluate(() => {
+    const win = document.querySelector('[data-retro-window-id^="show:"]');
+    window.__closed = new WeakRef(win);
+    win.querySelector('.retro-terminal-close').click();
+    return win.querySelectorAll('.cm-editor').length;
+  });
+  // Without the event that close() sends, the islands keep the window in memory.
+  let inMemory = true;
+  for (let i = 0; i < 20 && inMemory; i++) {
+    await sp.waitForTimeout(250);
+    await spDevTools.send('HeapProfiler.collectGarbage');
+    inMemory = await sp.evaluate(() => window.__closed.deref() !== undefined);
+  }
+  check(
+    `closing that window unmounts its editors and frees it, the ${time} time`,
+    ready === 4 && editorsLeft === 0 && !inMemory,
+    JSON.stringify({ editorsLeft, inMemory }),
+  );
+}
 await sp.close();
 
 // --- Reader mode ---
