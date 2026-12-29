@@ -681,6 +681,28 @@ const h1s = () =>
   await h1Context.close();
 }
 
+// --- Analytics: the page's own scripts don't wait for them ---
+// The request stays open, as with a server that takes too long to answer. The
+// tag is only in a production build, so a page that never asks fails as well.
+const analyticsPage = await context.newPage();
+let analyticsRequests = 0;
+await analyticsPage.route('https://insightflare.charpeni.com/**', () => {
+  analyticsRequests += 1;
+});
+await analyticsPage.goto(`${BASE}/`, { waitUntil: 'commit' });
+const startedWithoutAnalytics = await analyticsPage
+  .waitForFunction(() => window.__osReady === true, null, { timeout: 10_000 })
+  .then(
+    () => true,
+    () => false,
+  );
+check(
+  'the desktop starts while the analytics script is still loading',
+  startedWithoutAnalytics && analyticsRequests === 1,
+  `started: ${startedWithoutAnalytics}, requests: ${analyticsRequests}`,
+);
+await analyticsPage.close();
+
 // --- Tier 4: soft term-close (minimize + launcher, no reload) ---
 await page.evaluate(() => {
   window.__probe = 'alive';
