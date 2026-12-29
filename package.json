@@ -12,7 +12,7 @@
     "preview": "astro preview",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.mjs",
     "verify": "node scripts/verifySite.mjs",
-    "type-check": "astro check",
+    "type-check": "astro sync && tsc --runExternalCode",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint ."
@@ -43,10 +43,11 @@
     "tailwindcss": "4.3.5"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.12",
+    "@astrojs/ts-content-mapper": "^0.2.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "axe-core": "^4.14.1",
     "fontkit": "^3.1.1",
     "image-size": "^2.4.0",
