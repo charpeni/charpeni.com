@@ -276,8 +276,16 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
         html:not([data-reader]) .retro-terminal-desktop {
           position: static !important;
           height: auto !important;
+          padding: 1rem 0 !important;
+        }
+        @media screen {
           /* Room for the buttons in the top corners. */
-          padding: 3.5rem 0 1rem !important;
+          html:not([data-reader]) .retro-terminal-desktop {
+            padding-top: 3.5rem !important;
+          }
+        }
+        html:not([data-reader]) .retro-terminal-profile-links {
+          white-space: normal !important;
         }
         html:not([data-reader]) .retro-terminal-crt,
         html:not([data-reader]) .retro-terminal-launcher,

@@ -607,7 +607,7 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
 // --- Without JavaScript, the parts of the desktop don't cover any text ---
 {
   const covered = [];
-  for (const width of [360, 700, 1280]) {
+  for (const width of [360, 700, 901, 1280]) {
     const plainContext = await browser.newContext({
       viewport: { width, height: 900 },
       javaScriptEnabled: false,
@@ -626,14 +626,21 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
           NodeFilter.SHOW_TEXT,
         );
         const found = new Set();
+        let visible = 0;
         while (texts.nextNode()) {
           const { data, parentElement } = texts.currentNode;
           if (!data.trim() || !parentElement.checkVisibility()) continue;
           const range = document.createRange();
           range.selectNode(texts.currentNode);
           const text = range.getBoundingClientRect();
+          if (parentElement.closest('.retro-terminal-window--active')) {
+            visible += data.trim().length;
+          }
           for (const part of parts) {
             const box = part.getBoundingClientRect();
+            if (part.contains(texts.currentNode) && text.right > innerWidth) {
+              found.add(`${part.className} past the edge`);
+            }
             const overlaps =
               text.left < box.right &&
               text.right > box.left &&
@@ -649,6 +656,7 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
             }
           }
         }
+        if (visible < 200) found.add('the active window has no text');
         return [...found];
       });
       if (covers.length > 0) covered.push(`${path} at ${width}px: ${covers}`);
