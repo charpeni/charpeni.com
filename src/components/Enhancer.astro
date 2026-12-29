@@ -113,6 +113,8 @@
   }
 
   // --- Giscus ---
+  const GISCUS_ORIGIN = 'https://giscus.app';
+
   function giscusTheme(): string {
     const el = document.documentElement;
     return el.dataset.reader === 'true' && el.classList.contains('dark')
@@ -126,7 +128,7 @@
     )) {
       host.dataset.giscusInit = '1';
       const script = document.createElement('script');
-      script.src = 'https://giscus.app/client.js';
+      script.src = `${GISCUS_ORIGIN}/client.js`;
       script.async = true;
       script.crossOrigin = 'anonymous';
       script.setAttribute('data-repo', 'charpeni/charpeni.com');
@@ -141,9 +143,30 @@
       script.setAttribute('data-theme', giscusTheme());
       script.setAttribute('data-lang', 'en');
       script.setAttribute('data-loading', 'lazy');
+      // Its client uses the first .giscus on the page, or adds one next to its
+      // own script. More than one post can be open, so once the comments of a
+      // post are in place, keep the client of the next post from finding them.
+      script.addEventListener('load', () => {
+        host.querySelector('.giscus')?.classList.remove('giscus');
+      });
       host.appendChild(script);
     }
   }
+
+  // Every client also listens to the comments of the other posts, and would
+  // give its own the height of theirs. This listener is there before them.
+  window.addEventListener('message', (event) => {
+    const height = event.data?.giscus?.resizeHeight;
+    if (event.origin !== GISCUS_ORIGIN || !height) return;
+    event.stopImmediatePropagation();
+    for (const frame of document.querySelectorAll<HTMLIFrameElement>(
+      'iframe.giscus-frame',
+    )) {
+      if (frame.contentWindow === event.source) {
+        frame.style.height = `${height}px`;
+      }
+    }
+  });
 
   // Re-theme the giscus iframe when the reader dark toggle flips.
   new MutationObserver(() => {
@@ -151,7 +174,7 @@
       .querySelector<HTMLIFrameElement>('iframe.giscus-frame')
       ?.contentWindow?.postMessage(
         { giscus: { setConfig: { theme: giscusTheme() } } },
-        'https://giscus.app',
+        GISCUS_ORIGIN,
       );
   }).observe(document.documentElement, {
     attributes: true,

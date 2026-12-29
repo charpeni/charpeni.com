@@ -1336,6 +1336,97 @@ for (const time of ['first', 'second']) {
 }
 await sp.close();
 
+// --- Comments: every open post has its own ---
+{
+  const commentsContext = await browser.newContext({
+    viewport: { width: 1600, height: 960 },
+  });
+  await commentsContext.addInitScript(() => {
+    localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+  });
+  // Stands in for Giscus, with what matters when several posts are open: its
+  // client uses the first .giscus on the page, and takes the height of any
+  // comments for its own.
+  await commentsContext.route('https://giscus.app/**', (route) => {
+    const url = new URL(route.request().url());
+    const isClient = url.pathname === '/client.js';
+    return route.fulfill({
+      contentType: isClient ? 'text/javascript' : 'text/html',
+      headers: { 'access-control-allow-origin': '*' },
+      body: isClient
+        ? `{
+          const script = document.currentScript;
+          const frame = document.createElement('iframe');
+          frame.className = 'giscus-frame';
+          const { term } = script.dataset;
+          frame.src = 'https://giscus.app/widget?' + new URLSearchParams({ term });
+          let box = document.querySelector('.giscus');
+          if (box) box.replaceChildren(frame);
+          else {
+            box = document.createElement('div');
+            box.className = 'giscus';
+            box.append(frame);
+            script.after(box);
+          }
+          addEventListener('message', ({ data }) => {
+            const height = data.giscus?.resizeHeight;
+            if (height) frame.style.height = height + 'px';
+          });
+        }`
+        : `<script>
+          const { length } = new URLSearchParams(location.search).get('term');
+          parent.postMessage({ giscus: { resizeHeight: 300 + length } }, '*');
+        </script>`,
+    });
+  });
+  const tab = await commentsContext.newPage();
+  await tab.goto(`${BASE}/blog/stop-using-yarn-classic`, {
+    waitUntil: 'networkidle',
+  });
+  await tab.waitForFunction(() => window.__osReady === true);
+  /** The posts whose window doesn't show their comments at their height. */
+  const wrongComments = () =>
+    tab.evaluate(() =>
+      [...document.querySelectorAll('.giscus-host')].flatMap((host) => {
+        const { giscusTerm } = host.dataset;
+        const frames = [...host.querySelectorAll('iframe')].map((frame) => [
+          new URL(frame.src).searchParams.get('term'),
+          frame.style.height,
+        ]);
+        const expected = [[giscusTerm, `${300 + giscusTerm.length}px`]];
+        return JSON.stringify(frames) === JSON.stringify(expected)
+          ? []
+          : [{ giscusTerm, frames }];
+      }),
+    );
+  for (const [i, slug] of [
+    'graphql-enums-are-unsafe',
+    'dont-blindly-use-usetransition-everywhere',
+  ].entries()) {
+    await tab.evaluate(
+      (name) =>
+        document
+          .querySelector(`[data-log-slug="${name}"]`)
+          .dispatchEvent(new MouseEvent('dblclick', { bubbles: true })),
+      slug,
+    );
+    let open;
+    let wrong;
+    const deadline = Date.now() + 15_000;
+    do {
+      await tab.waitForTimeout(200);
+      open = await tab.locator('.giscus-host').count();
+      wrong = await wrongComments();
+    } while ((open < i + 2 || wrong.length > 0) && Date.now() < deadline);
+    check(
+      `${slug} opens with its own comments, and the open posts keep theirs`,
+      open === i + 2 && wrong.length === 0,
+      JSON.stringify({ open, wrong }),
+    );
+  }
+  await commentsContext.close();
+}
+
 // --- Reader mode ---
 const readerContext = await browser.newContext({
   viewport: { width: 1400, height: 900 },
