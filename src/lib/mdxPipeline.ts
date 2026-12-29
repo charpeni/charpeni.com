@@ -298,6 +298,23 @@ export const rehypePlugins = [
         reader: READER_THEME,
       },
       defaultColor: 'dark',
+      // Load common grammars up front and resolve new fence languages on demand.
+      langs: [
+        'typescript',
+        'javascript',
+        'tsx',
+        'jsx',
+        'json',
+        'bash',
+        'graphql',
+        'ini',
+        'toml',
+        'diff',
+        'yaml',
+      ],
+      lazy: true,
+      // Any other label is plain text. Without this, it would fail the build.
+      fallbackLanguage: 'text',
       transformers: [
         transformerReaderRoles,
         ...transformerTwoslashCopySource(),

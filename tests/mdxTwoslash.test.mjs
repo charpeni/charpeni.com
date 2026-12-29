@@ -147,3 +147,9 @@ test('leaves non-Twoslash fences highlighted but untouched by the Twoslash trans
   // rewrites fences whose meta includes `twoslash`.
   assert.match(html, /\/\/ \^\? not a twoslash query/);
 });
+
+test('renders a snippet in an unknown language as plain text', async () => {
+  const html = await renderMarkdown('```terminal\n$ pnpm build\n```');
+
+  assert.match(html, /<pre class="shiki[^>]*>[\s\S]*\$ pnpm build/);
+});
