@@ -260,6 +260,10 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
         .retro-terminal-shell * {
           animation: none !important;
         }
+        /* Long addresses, on the narrowest screens. */
+        .retro-terminal-prose {
+          overflow-wrap: anywhere;
+        }
         .retro-terminal-window,
         .retro-terminal-profile,
         .retro-terminal-content,

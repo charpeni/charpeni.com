@@ -2344,6 +2344,7 @@ check(
 {
   const slug = 'graphql-enums-are-unsafe';
   const toReader = {};
+  let cutOff;
   for (const javaScriptEnabled of [true, false]) {
     const phoneContext = await browser.newContext({
       viewport: { width: 320, height: 700 },
@@ -2370,6 +2371,18 @@ check(
       height >= 44 &&
       new URL(phone.url()).pathname === `/blog/${slug}` &&
       (await phone.locator('footer.site').count()) === 1;
+    if (!javaScriptEnabled) {
+      // With an address that is longer than the screen is wide.
+      await phoneContext.clearCookies();
+      await phone.goto(`${BASE}/blog/testing-typescript-types-part-2`);
+      cutOff = await phone.$$eval(
+        '.retro-terminal-prose p a, .retro-terminal-prose li a',
+        (links) =>
+          links
+            .filter((link) => link.getBoundingClientRect().right > innerWidth)
+            .map((link) => link.textContent),
+      );
+    }
     await phoneContext.close();
   }
   const wide = await context.newPage();
@@ -2380,6 +2393,11 @@ check(
     'a post on a phone has one button to reader mode, with and without JavaScript',
     toReader.with && toReader.without && !onDesktop,
     JSON.stringify({ ...toReader, onDesktop }),
+  );
+  check(
+    'without JavaScript, a post fits the narrowest phones',
+    cutOff.length === 0,
+    cutOff.join(', '),
   );
 }
 
