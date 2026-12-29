@@ -1,0 +1,23 @@
+---
+import ContactContent from '@/components/reader/ContactContent.astro';
+import LegalContent from '@/components/reader/LegalContent.astro';
+import { LEGAL_TITLES } from '@/utils/retro';
+
+import type { LegalWindowVariant } from '@/utils/retro';
+
+type Props = { variant: LegalWindowVariant };
+const { variant } = Astro.props;
+---
+
+<div class="retro-terminal-legal-window">
+  <h1 class="retro-terminal-legal-title">{LEGAL_TITLES[variant].toUpperCase()}</h1>
+  <div class="retro-terminal-legal-content">
+    {
+      variant === 'contact' ? (
+        <ContactContent />
+      ) : (
+        <LegalContent variant={variant} />
+      )
+    }
+  </div>
+</div>

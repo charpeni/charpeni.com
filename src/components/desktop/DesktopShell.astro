@@ -1,11 +1,10 @@
 ---
+import LegalWindowContent from '@/components/desktop/LegalWindowContent.astro';
 import PostActions from '@/components/desktop/PostActions.astro';
 import ProjectIcons from '@/components/desktop/ProjectIcons.astro';
 import TermLog from '@/components/desktop/TermLog.astro';
 import Window from '@/components/desktop/Window.astro';
 import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
-import ContactContent from '@/components/reader/ContactContent.astro';
-import LegalContent from '@/components/reader/LegalContent.astro';
 import { ghMonths, githubProfile } from '@/utils/githubProfile';
 import { shortHash } from '@/utils/graph';
 import { getResponsiveImage } from '@/utils/postMeta';
@@ -13,7 +12,6 @@ import {
   branchOf,
   formatLongDate,
   isBranch,
-  LEGAL_TITLES,
   legalVariantOf,
   legalWinId,
   termFitWidth,
@@ -295,20 +293,7 @@ const termFitW = termFitWidth(posts);
           title={windowTitle(legalWinId(legalVariant), posts)}
           active
         >
-          <div class="retro-terminal-legal-window">
-            <h1 class="retro-terminal-legal-title">
-              {LEGAL_TITLES[legalVariant].toUpperCase()}
-            </h1>
-            <div class="retro-terminal-legal-content">
-              {
-                legalVariant === 'contact' ? (
-                  <ContactContent />
-                ) : (
-                  <LegalContent variant={legalVariant} />
-                )
-              }
-            </div>
-          </div>
+          <LegalWindowContent variant={legalVariant} />
           <div class="retro-terminal-status" slot="status">
             <span>
               <b>{legalVariant}</b>
