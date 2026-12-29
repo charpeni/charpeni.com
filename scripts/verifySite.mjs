@@ -2000,6 +2000,41 @@ check(
   await print.close();
 }
 
+// --- Live code editors in the phone layout: the preview is below the code ---
+{
+  const short = [];
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+  ]) {
+    const phoneContext = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const phone = await phoneContext.newPage();
+    await phone.goto(`${BASE}/blog/dont-blindly-use-usetransition-everywhere`);
+    const editors = phone.locator('.sandpackContainer:not(.sandpackContainer *)');
+    for (const editor of await editors.all()) {
+      await editor.scrollIntoViewIfNeeded();
+      const preview = editor.locator('.sp-preview');
+      await preview.waitFor({ state: 'attached' });
+      const code = await editor.locator('.sp-code-editor').boundingBox();
+      const box = await preview.boundingBox();
+      if (box.height < 300 || box.y < code.y + code.height) {
+        short.push(`${width}px: ${Math.round(box.width)}x${Math.round(box.height)}`);
+      }
+    }
+    if ((await editors.count()) === 0) short.push(`${width}px: no editors`);
+    await phoneContext.close();
+  }
+  check(
+    'on phones, the previews of the live code editors are visible below the code',
+    short.length === 0,
+    short.join(', '),
+  );
+}
+
 // --- The Copy button of the phone layout ---
 {
   const phone = await context.newPage();

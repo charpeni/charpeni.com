@@ -1267,6 +1267,11 @@ html:not([data-reader]) {
   .retro-terminal-prose .sp-preview-container {
     width: 100% !important;
   }
+  /* Next to the code it grows from 0, below the code there is nothing to grow
+     into: use its own height. */
+  .retro-terminal-prose .sp-layout > .sp-preview {
+    flex: none;
+  }
 }
 .retro-terminal-prose :not(pre) > code {
   border: 1px solid #d4c9a8;
