@@ -1,7 +1,6 @@
 allowBuilds:
   es5-ext: false
   sharp: false
-  unrs-resolver: false
   esbuild: true
   workerd: true
 # Security fixes that no update within range brings in. Remove each one when its

@@ -65,14 +65,14 @@ test('replaces a Mermaid fence with its pre-rendered, unthemed SVG', async () =>
   assert.match(
     html,
     new RegExp(
-      `^<figure class="mermaid-diagram"><svg id="${mermaidDiagramId(fence.source)}"`,
+      `^<figure class="mermaid-diagram"><svg [^>]*\\bid="${mermaidDiagramId(fence.source)}"`,
     ),
   );
-  assert.match(html, /role="graphics-document document"/);
+  assert.match(html, /role="img"/);
   // Shiki never saw the fence, and Mermaid's own theme was stripped so the
   // site stylesheet colors the diagram.
   assert.doesNotMatch(html, /language-mermaid|shiki/);
-  assert.doesNotMatch(html, /<style>/);
+  assert.doesNotMatch(html, /<style>|(?:fill|stroke)="(?!none")|--_/);
 });
 
 test('fails the build when a fence has no pre-rendered SVG', async () => {
