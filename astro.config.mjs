@@ -10,6 +10,7 @@ import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 
+import { isAnimatedImage } from './src/lib/isAnimatedImage.ts';
 import {
   rehypePlugins,
   remarkPreserveCodeMeta,
@@ -82,9 +83,9 @@ async function buildImageMeta() {
     '.webp': 'image/webp',
   };
   const VARIANT_WIDTHS = [384, 640, 828, 1080, 1200, 1600];
-  // GIFs, SVGs, and animated WebPs are served as-is. Animation is a matter of
-  // frames, not of extension: sharp keeps only the first frame of an animated
-  // WebP, and the browser would pick that still variant over the original.
+  // GIFs, SVGs, and animated images of any type are served as-is. By default,
+  // sharp keeps only the first frame when it resizes, and the browser would
+  // pick that still variant over the original.
   const VARIANT_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
   // Collect every referenced image: frontmatter banners (also get blur
@@ -140,8 +141,8 @@ async function buildImageMeta() {
     }
 
     const buffer = fs.readFileSync(filePath);
-    const { width, height, pages = 1 } = await sharp(buffer).metadata();
-    const animated = pages > 1;
+    const { width, height } = await sharp(buffer).metadata();
+    const animated = await isAnimatedImage(buffer);
     const entry = {
       stamp,
       size: stat.size,

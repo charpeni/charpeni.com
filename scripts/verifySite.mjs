@@ -12,7 +12,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import axe from 'axe-core';
 import { imageSize } from 'image-size';
 import { chromium } from 'playwright';
-import sharp from 'sharp';
+
+import { isAnimatedImage } from '../src/lib/isAnimatedImage.ts';
 
 const BASE = process.argv[2] ?? 'http://localhost:4321';
 // Derived, not hardcoded — every new post used to silently break the three
@@ -1824,10 +1825,6 @@ check(
 const imagePage = await context.newPage();
 await imagePage.route(/\/(?:static\/images|_opt)\//, () => {});
 const wrongShapes = [];
-// Resized variants only have the first frame, so an animated image that offers
-// them is a still one in the browser.
-const animatedImages = new Set();
-const stilledImages = new Set();
 for (const slug of slugs) {
   const source = readFileSync(
     new URL(`../posts/${slug}.mdx`, import.meta.url),
@@ -1847,7 +1844,6 @@ for (const slug of slugs) {
           const { width, height } = getComputedStyle(img);
           return {
             src: img.getAttribute('src'),
-            srcset: img.getAttribute('srcset'),
             width: Number.parseFloat(width),
             height: Number.parseFloat(height),
           };
@@ -1855,14 +1851,10 @@ for (const slug of slugs) {
       );
     }, mode === 'reader');
     if (boxes.length === 0) wrongShapes.push(`${slug}: no images`);
-    for (const { src, srcset, width, height } of boxes) {
-      const buffer = readFileSync(new URL(`../public${src}`, import.meta.url));
-      const { pages = 1 } = await sharp(buffer).metadata();
-      if (pages > 1) {
-        animatedImages.add(src);
-        if (srcset) stilledImages.add(src);
-      }
-      const file = imageSize(buffer);
+    for (const { src, width, height } of boxes) {
+      const file = imageSize(
+        readFileSync(new URL(`../public${src}`, import.meta.url)),
+      );
       const expected = (width * file.height) / file.width;
       if (width === 0 || Math.abs(height - expected) >= 1) {
         wrongShapes.push(
@@ -1877,12 +1869,50 @@ check(
   wrongShapes.length === 0,
   wrongShapes.join('; '),
 );
-check(
-  'animated images in posts keep their animation',
-  animatedImages.size > 0 && stilledImages.size === 0,
-  `${animatedImages.size} animated${stilledImages.size > 0 ? `, still: ${[...stilledImages].join(', ')}` : ''}`,
-);
 await imagePage.close();
+
+// --- Animated images in posts: every file the browser can pick is animated ---
+// A resized copy with only the first frame turns a recording into a picture.
+// Banners count too, and so does the page that fills a window of the terminal.
+const animatedImages = new Set();
+const lostAnimations = [];
+for (const slug of slugs) {
+  const source = readFileSync(
+    new URL(`../posts/${slug}.mdx`, import.meta.url),
+    'utf8',
+  ).replace(/^ogImage:.*$/m, '');
+  for (const image of new Set(
+    source.match(/\/static\/images\/[^\s'"`)}>]+\.(?:png|gif|webp)/g),
+  )) {
+    const file = readFileSync(new URL(`../public${image}`, import.meta.url));
+    if (!(await isAnimatedImage(file))) continue;
+    animatedImages.add(image);
+    for (const path of [`/blog/${slug}`, `/blog/${slug}/content`]) {
+      const html = await (await fetch(`${BASE}${path}`)).text();
+      const tag = html
+        .match(/<img[^>]*>/g)
+        ?.find((img) => img.includes(` src="${image}"`));
+      if (!tag) {
+        lostAnimations.push(`${image} is not on ${path}`);
+        continue;
+      }
+      const srcset = tag.match(/ srcset="([^"]*)"/)?.[1] ?? '';
+      const offered = srcset.split(',').map((item) => item.trim().split(' ')[0]);
+      for (const url of [image, ...offered.filter(Boolean)]) {
+        const served = await fetch(`${BASE}${url}`);
+        const body = Buffer.from(await served.arrayBuffer());
+        if (!served.ok || !(await isAnimatedImage(body))) {
+          lostAnimations.push(`${url} on ${path}`);
+        }
+      }
+    }
+  }
+}
+check(
+  'animated images in posts stay animated',
+  animatedImages.size > 0 && lostAnimations.length === 0,
+  [`${animatedImages.size} animated`, ...lostAnimations].join('; '),
+);
 
 // --- Printing: the focused window as a document, not a picture of the desktop ---
 {
