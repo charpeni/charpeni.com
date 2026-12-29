@@ -13,9 +13,11 @@ type Props = {
   description: string;
   /** URL of the Markdown representation. */
   markdownUrl?: string;
+  /** The page that the switch to the terminal opens, if not the same one. */
+  switchTo?: string;
 };
 
-const { title, description, markdownUrl } = Astro.props;
+const { title, description, markdownUrl, switchTo } = Astro.props;
 const pathname = Astro.url.pathname.replace(/^\/reader\/?/, '/');
 const isHome = pathname === '/';
 ---
@@ -89,6 +91,7 @@ const isHome = pathname === '/';
           Back button from going to this same page again. */}
       <form
         method="post"
+        action={switchTo}
         onsubmit="document.cookie = 'retro-os=1; path=/; max-age=31536000; samesite=lax'; location.reload(); return false"
       >
         <button name="mode" value="terminal">Terminal mode</button>

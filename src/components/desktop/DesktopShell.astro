@@ -380,8 +380,14 @@ const termFitW = termFitWidth(posts);
     }
 
     {/* A form, so that the switch works without JavaScript: the worker answers
-        with the cookie. With it, desktopManager.ts also keeps the place. */}
-    <form id="reader-mode" method="post"></form>
+        with the cookie. With it, desktopManager.ts also keeps the place.
+        A missing page has nothing to switch, so that goes to the home page. */}
+    <form
+      id="reader-mode"
+      method="post"
+      action={focused === 'not-found' ? '/' : undefined}
+    >
+    </form>
     <button
       class="retro-toggle retro-toggle--retro retro-terminal-exit retro-only"
       aria-label="Switch to reader mode"

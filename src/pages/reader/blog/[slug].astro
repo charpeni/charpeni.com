@@ -35,6 +35,21 @@ const discussion = `https://github.com/charpeni/charpeni.com/discussions/categor
   markdownUrl={`${SITE_URL}/blog/${post.id}.md`}
 >
   {hasFigure && <link slot="head" rel="stylesheet" href={figuresCss} />}
+  {/* The part of readingPlace.ts that can't wait for the script to arrive. */}
+  <script is:inline slot="head">
+    if (history.state?.readingPlace) {
+      // It only goes to the place until the reader does something.
+      for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'click'])
+        addEventListener(type, () => (window.__hasMovedOn = true), { once: true });
+      // Right after the load event, Chrome and Safari scroll to where the
+      // previous page was, the top. This stops them. It is part of the history
+      // entry, so it is only on for that moment, when no other entry can get it.
+      addEventListener('load', () => {
+        history.scrollRestoration = 'manual';
+        setTimeout(() => (history.scrollRestoration = 'auto'));
+      });
+    }
+  </script>
   <article>
     <h1>{title}</h1>
     <div class="meta">

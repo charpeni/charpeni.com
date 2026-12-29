@@ -47,20 +47,10 @@ export function restorePlace() {
     el.style.outline = 'none';
   }
 
-  // Until the reader does something. The position can't tell, because browsers
-  // change it too when the page gets shorter while it loads.
-  let hasMovedOn = false;
-  for (const type of [
-    'wheel',
-    'touchstart',
-    'pointerdown',
-    'keydown',
-    'click',
-  ]) {
-    window.addEventListener(type, () => (hasMovedOn = true), { once: true });
-  }
   const goToPlace = () => {
-    if (hasMovedOn) return;
+    // The position can't tell, because browsers change it too when the page
+    // gets shorter while it loads.
+    if (window.__hasMovedOn) return;
     const rect = el.getBoundingClientRect();
     window.scrollBy(0, rect.top + rect.height * place.progress);
     // The Tab key continues from here. Otherwise it goes to the first button of
@@ -70,16 +60,6 @@ export function restorePlace() {
   goToPlace();
   // Safari goes to a heading in the address when it has read the page.
   document.addEventListener('DOMContentLoaded', () => setTimeout(goToPlace));
-  // Right after the load event, Chrome and Safari scroll to where the previous
-  // page was, the top, and Safari also goes to a heading in the address. The
-  // setting stops the first, and going to the place again undoes the second. It
-  // is part of the history entry, so it is only on for that moment, when no
-  // other entry can get it.
-  window.addEventListener('load', () => {
-    history.scrollRestoration = 'manual';
-    setTimeout(() => {
-      history.scrollRestoration = 'auto';
-      goToPlace();
-    });
-  });
+  // It does that again right after the load event.
+  window.addEventListener('load', () => setTimeout(goToPlace));
 }

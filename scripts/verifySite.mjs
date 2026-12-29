@@ -1455,6 +1455,33 @@ await readerContext.grantPermissions(['clipboard-read', 'clipboard-write']);
     post.headings.length > 0 && post.headings.every(Boolean),
     `${post.headings.length} headings`,
   );
+
+  // With larger text, a table is wider than the page for longer.
+  await reader.goto(
+    `${BASE}/blog/adopting-fragment-masking-one-component-at-a-time`,
+  );
+  await reader.addStyleTag({ content: 'html { font-size: 200% }' });
+  const tables = [];
+  for (const width of [320, 600]) {
+    await reader.setViewportSize({ width, height: 800 });
+    tables.push(
+      ...(await reader.evaluate(() => {
+        const root = document.scrollingElement;
+        return Array.from(
+          document.querySelectorAll('.prose table'),
+          ({ parentElement: scroller }) =>
+            root.scrollWidth === root.clientWidth &&
+            scroller.scrollWidth > scroller.clientWidth &&
+            scroller.tabIndex === 0,
+        );
+      })),
+    );
+  }
+  check(
+    'reader mode: a wide table scrolls, not the page, and with the keyboard too',
+    tables.length > 0 && tables.every(Boolean),
+    tables.join(),
+  );
   await reader.close();
 }
 
@@ -1485,6 +1512,7 @@ const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
       !reader.includes(READER_FOOTER) ||
       !terminal.includes(canonical) ||
       !reader.includes(canonical) ||
+      !titleOf(reader) ||
       titleOf(reader) !== titleOf(terminal)
     ) {
       wrong.push(path);
@@ -1526,6 +1554,19 @@ const titleOf = (html) => html.match(/<title>[^<]+/)?.[0];
     'without JavaScript, the switch goes to reader mode and back',
     seen.join() === 'terminal,reader,reader,terminal',
     seen.join(' → '),
+  );
+  // The asset layer answers a form at an address like this one.
+  const from404 = [];
+  for (const button of ['[data-reader-mode]', 'footer.site button']) {
+    await plain.goto(`${BASE}/missing.html`);
+    await plain.click(button);
+    const isReader = (await plain.locator('footer.site').count()) === 1;
+    from404.push(`${isReader ? 'reader' : 'terminal'} at ${plain.url()}`);
+  }
+  check(
+    'without JavaScript, the switch of a 404 goes to the home page',
+    from404.join() === `reader at ${BASE}/,terminal at ${BASE}/`,
+    from404.join(' → '),
   );
   await plainContext.close();
 }
@@ -1742,6 +1783,49 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
       early.page === 'auto' &&
       early.wheel === 'auto',
     JSON.stringify(early),
+  );
+
+  // The same before the script that goes to the place has arrived.
+  const moved = {};
+  for (const next of ['wheel', 'contents']) {
+    const tab = await openHalfway();
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await tab.route('**/_astro/*.js', async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await tab.click('[data-reader-mode]', { noWaitAfter: true });
+    await tab.waitForFunction(isReaderPage);
+    if (next === 'wheel') {
+      await tab.mouse.move(700, 450);
+      await tab.mouse.wheel(0, 900);
+    } else {
+      await tab.click('.meta summary');
+      await tab.click('.meta a[href="#npm"]');
+    }
+    await tab.waitForTimeout(500);
+    const [to] = await tab.evaluate(scrollState);
+    release();
+    await tab.waitForLoadState('load');
+    await tab.waitForTimeout(800);
+    const [position, restoration] = await tab.evaluate(scrollState);
+    const hasScript = (await tab.locator('.copyable').count()) > 0;
+    moved[next] = { to, position, restoration, hasScript };
+    await tab.context().close();
+  }
+  check(
+    'a reader who moves on before the script arrives stays there',
+    Object.values(moved).every(
+      ({ to, position, restoration, hasScript }) =>
+        to > 0 &&
+        Math.abs(position - to) <= 100 &&
+        restoration === 'auto' &&
+        hasScript,
+    ),
+    JSON.stringify(moved),
   );
 
   // An empty response cancels the switch, like the Stop button. The place it
@@ -2472,6 +2556,8 @@ check(
     ['/blog/rss.xml', { form: { mode: 'reader' } }, '405'],
     [`${mdPost}/content`, { form: { mode: 'reader' } }, '405'],
     ['/blog/rss.xml?retro=1', {}, '200'],
+    ['/blog/rss%2exml?retro=1', {}, '307'],
+    [`${mdPost}/content/?retro=1`, {}, '307'],
     [`${mdPost}?retro=1`, { form: { other: '' } }, '405'],
   ]) {
     const { result, cookie } = await negotiate(path, browserAccept, {

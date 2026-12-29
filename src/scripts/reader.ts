@@ -5,12 +5,26 @@ import { restorePlace } from './readingPlace';
 /** What a post in reader mode gains with JavaScript. It reads fine without. */
 
 // In the terminal, the link of a heading is an icon next to it, for a mouse
-// only. Here it is the heading itself.
-for (const link of document.querySelectorAll('.content-header > a')) {
+// only. Here it is the heading itself, unless that has a link of its own.
+for (const heading of document.querySelectorAll('.content-header')) {
+  const [link, other] = heading.querySelectorAll('a');
+  if (!link || other) continue;
   link.removeAttribute('aria-hidden');
   link.removeAttribute('tabindex');
-  const text = [...(link.parentElement?.childNodes ?? [])];
-  link.replaceChildren(...text.filter((node) => node !== link));
+  link.replaceChildren(...[...heading.childNodes].filter((n) => n !== link));
+}
+
+const wrap = (el: Element, className: string): HTMLElement => {
+  const wrapper = document.createElement('div');
+  wrapper.className = className;
+  el.replaceWith(wrapper);
+  wrapper.append(el);
+  return wrapper;
+};
+
+for (const table of document.querySelectorAll('.prose > table')) {
+  // Wide ones scroll, also with the keyboard.
+  wrap(table, 'table').tabIndex = 0;
 }
 
 for (const pre of document.querySelectorAll('.prose pre')) {
@@ -22,10 +36,7 @@ for (const pre of document.querySelectorAll('.prose pre')) {
     button.textContent = copied ? 'Copied' : 'Not copied';
     setTimeout(() => (button.textContent = 'Copy'), 2000);
   });
-  const block = document.createElement('div');
-  block.className = 'copyable';
-  pre.replaceWith(block);
-  block.append(button, pre);
+  wrap(pre, 'copyable').prepend(button);
 }
 
 restorePlace();
