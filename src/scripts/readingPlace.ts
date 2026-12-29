@@ -6,7 +6,7 @@
  * that block it is.
  */
 
-type Place = { block: number; progress: number };
+type Place = { block: number; progress: number; hash: string };
 
 /** The parts of a post, which are the same in both modes. */
 function blocksOf(root: ParentNode): NodeListOf<HTMLElement> {
@@ -24,27 +24,36 @@ export function savePlace(scroller: Element) {
     const rect = el.getBoundingClientRect();
     if (rect.height === 0) continue;
     if (rect.top > top) break;
-    place = { block, progress: Math.min(1, (top - rect.top) / rect.height) };
+    const progress = Math.min(1, (top - rect.top) / rect.height);
+    place = { block, progress, hash: location.hash };
   }
-  // Still in the title, and the next page starts there anyway.
-  if (!place) return;
   // In the history entry, so that only a reload of this page finds it, and not
-  // a later visit when this reload is cancelled.
-  history.replaceState({ ...history.state, readingPlace: place }, '');
-}
-
-function resetScrollRestoration() {
-  history.scrollRestoration = 'auto';
+  // a later visit when this reload is cancelled. Still in the title, there is no
+  // place, because the next page starts there anyway.
+  history.replaceState(
+    { ...history.state, readingPlace: place },
+    '',
+    // Safari would scroll to the heading in the address, so that waits.
+    place ? location.pathname + location.search : undefined,
+  );
 }
 
 export function restorePlace() {
-  const place: Place | undefined = history.state?.readingPlace;
+  const place: Place | null | undefined = history.state?.readingPlace;
   if (!place) return;
   history.replaceState(null, '');
   const el = blocksOf(document)[place.block];
   if (!el) return;
 
+  // Until the reader does something. The position can't tell, because browsers
+  // change it too when the page gets shorter while it loads.
+  let isReading = false;
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+    window.addEventListener(type, () => (isReading = true), { once: true });
+  }
   const goToPlace = () => {
+    // With a heading in the address, they followed a link to it.
+    if (isReading || location.hash) return;
     const rect = el.getBoundingClientRect();
     window.scrollBy({
       top: rect.top + rect.height * place.progress,
@@ -53,6 +62,13 @@ export function restorePlace() {
     });
   };
   goToPlace();
+  // The text still moves, because reader mode's own font arrives later. The
+  // browser would correct for that too, but Safari goes too far, so that is off
+  // until the page has loaded.
+  const { style } = document.documentElement;
+  style.overflowAnchor = 'none';
+  void document.fonts.ready.then(goToPlace);
+
   // The Tab key continues from here. Otherwise it goes to the first button of
   // the page, and scrolls back up to it. A passage isn't a control, so it
   // doesn't get a focus ring.
@@ -62,16 +78,18 @@ export function restorePlace() {
   }
   el.focus({ preventScroll: true });
 
-  // Reader mode's own font can arrive later, and moves the text. Browsers with
-  // scroll anchoring follow it, and the reader can have scrolled by then.
-  const { scrollY } = window;
-  void document.fonts.ready.then(() => {
-    if (window.scrollY === scrollY) goToPlace();
+  // Right after the load event, Chrome and Safari would scroll to where the
+  // previous page was: the top. The setting is part of the history entry, so it
+  // is only on for that moment, when no other entry can get it.
+  window.addEventListener('load', () => {
+    history.scrollRestoration = 'manual';
+    setTimeout(() => {
+      history.scrollRestoration = 'auto';
+      goToPlace();
+      style.overflowAnchor = '';
+      if (place.hash && !location.hash) {
+        history.replaceState(null, '', place.hash);
+      }
+    });
   });
-
-  // Right after the load event, the browser would scroll to where the previous
-  // page was: the top. Only then, because this setting also covers Back.
-  history.scrollRestoration = 'manual';
-  window.addEventListener('load', () => setTimeout(resetScrollRestoration));
-  window.addEventListener('pagehide', resetScrollRestoration);
 }

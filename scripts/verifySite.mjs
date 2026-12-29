@@ -1386,6 +1386,7 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
   const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
   const distances = {};
   let afterTab;
+  let keepsHash;
   for (const [state, path, share] of [
     ['post', `/blog/${slug}`, 0.6],
     ['post at a heading', `/blog/${slug}#npm`, 0.2],
@@ -1426,6 +1427,7 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
     ]);
     // The browser scrolls to its own idea of the place after the load event.
     await tab.waitForTimeout(800);
+    if (path.includes('#')) keepsHash = tab.url() === `${BASE}${path}`;
     distances[state] = await tab.evaluate(async (at) => {
       await document.fonts.ready;
       if (document.documentElement.dataset.reader !== 'true') return null;
@@ -1448,8 +1450,8 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
     Object.values(distances).every(
       // Text that moves when the font arrives can be a few lines off.
       (distance) => distance !== null && Math.abs(distance) <= 100,
-    ),
-    `px from the same spot: ${JSON.stringify(distances)}`,
+    ) && keepsHash,
+    `px from the same spot: ${JSON.stringify({ ...distances, keepsHash })}`,
   );
   check(
     'after that switch, the Tab key continues from there',
@@ -1473,58 +1475,109 @@ const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
     });
     return tab;
   };
-  // Leaving before the page has loaded.
-  const early = await openHalfway();
-  let release;
-  const held = new Promise((resolve) => {
-    release = resolve;
-  });
-  await early.route('**/nicolas_charpentier*', async (route) => {
-    await held;
-    await route.continue().catch(() => {});
-  });
-  await early.click('[data-reader-mode]');
-  await early.waitForFunction(
-    () =>
-      document.documentElement.dataset.reader === 'true' &&
-      document.readyState === 'interactive',
-  );
-  await early.waitForTimeout(300);
-  await early.evaluate(() => scrollBy({ top: 900, behavior: 'instant' }));
-  const [left] = await early.evaluate(scrollState);
-  await early.goto(`${BASE}/contact`, { waitUntil: 'commit' });
-  release();
-  await early.goBack();
-  await early.waitForTimeout(800);
-  const [back, restoration] = await early.evaluate(scrollState);
+  // Before the page has loaded: following a link to a heading, leaving for
+  // another page, and scrolling.
+  const early = {};
+  for (const next of ['heading', 'page', 'wheel']) {
+    const tab = await openHalfway();
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await tab.route('**/nicolas_charpentier*', async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await tab.click('[data-reader-mode]');
+    // At the place, which also has the focus, but still loading.
+    await tab
+      .waitForFunction(
+        () =>
+          document.documentElement.dataset.reader === 'true' &&
+          document.activeElement !== document.body,
+        null,
+        { timeout: 5_000 },
+      )
+      .catch(() => {});
+    await tab.waitForTimeout(100);
+    if (next === 'heading') {
+      await tab.evaluate(() => {
+        location.hash = 'bun';
+      });
+      release();
+      await tab.waitForLoadState('load');
+      await tab.waitForTimeout(1000);
+      early.pxToHeading = await tab.evaluate(() =>
+        Math.round(document.querySelector('#bun').getBoundingClientRect().top),
+      );
+      await tab.evaluate(() => history.back());
+    } else if (next === 'wheel') {
+      await tab.mouse.move(700, 450);
+      await tab.mouse.wheel(0, 900);
+      await tab.waitForTimeout(500);
+      [early.scrolledTo] = await tab.evaluate(scrollState);
+      release();
+      await tab.waitForLoadState('load');
+    } else {
+      await tab.evaluate(() => scrollBy({ top: 900, behavior: 'instant' }));
+      [early.left] = await tab.evaluate(scrollState);
+      await tab.goto(`${BASE}/contact`, { waitUntil: 'commit' });
+      release();
+      await tab.goBack();
+    }
+    await tab.waitForTimeout(1000);
+    const [position, restoration] = await tab.evaluate(scrollState);
+    if (next === 'page') early.back = position;
+    if (next === 'wheel') early.stayedAt = position;
+    early[next] = restoration;
+    await tab.context().close();
+  }
   check(
-    'Back returns to the place in reader mode, also when the page was loading',
-    left >= 900 && Math.abs(back - left) <= 100 && restoration === 'auto',
-    JSON.stringify({ left, back, restoration }),
+    'reader mode lets go of the place when the reader moves on while it loads',
+    Math.abs(early.pxToHeading) <= 100 &&
+      Math.abs(early.back - early.left) <= 200 &&
+      Math.abs(early.stayedAt - early.scrolledTo) <= 100 &&
+      early.heading === 'auto' &&
+      early.page === 'auto' &&
+      early.wheel === 'auto',
+    JSON.stringify(early),
   );
-  await early.context().close();
 
-  // An empty response cancels the switch, like the Stop button.
-  const cancelled = await openHalfway();
-  await cancelled.route(
-    `**${path}`,
-    (route) => route.fulfill({ status: 204 }),
-    { times: 1 },
-  );
-  await cancelled.click('[data-reader-mode]');
-  await cancelled.waitForTimeout(300);
-  const isCancelled = await cancelled.evaluate(
-    () => document.documentElement.dataset.reader !== 'true',
-  );
-  await cancelled.goto(`${BASE}${path}?from=bookmark`);
-  await cancelled.waitForTimeout(800);
-  const later = await cancelled.evaluate(scrollState);
+  // An empty response cancels the switch, like the Stop button. The place it
+  // stored is no longer the right one.
+  const landings = {};
+  for (const next of ['a later visit', 'a switch from the title']) {
+    const cancelled = await openHalfway();
+    await cancelled.route(
+      `**${path}`,
+      (route) => route.fulfill({ status: 204 }),
+      { times: 1 },
+    );
+    await cancelled.click('[data-reader-mode]');
+    await cancelled.waitForTimeout(300);
+    const isCancelled = await cancelled.evaluate(
+      () => document.documentElement.dataset.reader !== 'true',
+    );
+    if (next === 'a later visit') {
+      await cancelled.goto(`${BASE}${path}?from=bookmark`);
+    } else {
+      await cancelled.$eval('.retro-terminal-show-scroll', (el) => {
+        el.scrollTop = 0;
+      });
+      await cancelled.click('[data-reader-mode]');
+      await cancelled.waitForFunction(
+        () => document.documentElement.dataset.reader === 'true',
+      );
+    }
+    await cancelled.waitForTimeout(800);
+    landings[next] = isCancelled && (await cancelled.evaluate(scrollState));
+    await cancelled.context().close();
+  }
   check(
-    'a later visit to a post starts at the top when the switch was cancelled',
-    isCancelled && later[0] === 0 && later[1] === 'auto',
-    JSON.stringify({ isCancelled, later }),
+    'a cancelled switch to reader mode leaves no place behind',
+    Object.values(landings).every((state) => String(state) === '0,auto'),
+    JSON.stringify(landings),
   );
-  await cancelled.context().close();
 }
 
 // --- Reader mode: text has a contrast of 4.5:1 or more (WCAG AA) ---
