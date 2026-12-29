@@ -7,7 +7,7 @@ import { getResponsiveImage } from '@/utils/postMeta';
  * config load (astro.config.mjs buildImageMeta → /_opt) — restoring the
  * responsive-variant behavior next/image provided. When both dimensions are
  * known, the terminal mode wraps it in the retro image frame per the old
- * TerminalImage. GIFs/unknown assets fall back to the plain original.
+ * TerminalImage. Animated/unknown assets fall back to the plain original.
  */
 type Props = {
   src: string;

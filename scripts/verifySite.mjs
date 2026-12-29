@@ -13,6 +13,8 @@ import axe from 'axe-core';
 import { imageSize } from 'image-size';
 import { chromium } from 'playwright';
 
+import { isAnimatedImage } from '../src/lib/isAnimatedImage.ts';
+
 const BASE = process.argv[2] ?? 'http://localhost:4321';
 // Derived, not hardcoded — every new post used to silently break the three
 // exact-count checks below.
@@ -1868,6 +1870,52 @@ check(
   wrongShapes.join('; '),
 );
 await imagePage.close();
+
+// --- Animated images in posts: every file the browser can pick is animated ---
+// A resized copy with only the first frame turns a recording into a picture.
+// Banners count too, and so does the page that fills a window of the terminal.
+const animatedImages = new Set();
+const lostAnimations = [];
+for (const slug of slugs) {
+  const source = readFileSync(
+    new URL(`../posts/${slug}.mdx`, import.meta.url),
+    'utf8',
+  );
+  // The banner, `src` attributes and Markdown images, but not links to a file.
+  const shown = source.matchAll(
+    /(?:^image:|\bsrc=|!\[[^\]]*\]\()[\s{'"`]*(\/static\/images\/[^\s'"`)}>?]+\.(?:png|gif|webp))/gm,
+  );
+  for (const image of new Set(Array.from(shown, (match) => match[1]))) {
+    const file = readFileSync(new URL(`../public${image}`, import.meta.url));
+    if (!(await isAnimatedImage(file))) continue;
+    animatedImages.add(image);
+    for (const path of [`/blog/${slug}`, `/blog/${slug}/content`]) {
+      const html = await (await fetch(`${BASE}${path}`)).text();
+      const tags = (html.match(/<img[^>]*>/g) ?? []).filter(
+        (tag) => tag.match(/ src="([^"?]*)/)?.[1] === image,
+      );
+      if (tags.length === 0) lostAnimations.push(`${image} is not on ${path}`);
+      const offered = tags.flatMap((tag) =>
+        (tag.match(/ srcset="([^"]*)"/)?.[1] ?? '')
+          .split(',')
+          .map((candidate) => candidate.trim().split(' ')[0])
+          .filter(Boolean),
+      );
+      for (const url of new Set([image, ...offered])) {
+        const served = await fetch(`${BASE}${url}`);
+        const body = Buffer.from(await served.arrayBuffer());
+        if (!served.ok || !(await isAnimatedImage(body))) {
+          lostAnimations.push(`${url} on ${path}`);
+        }
+      }
+    }
+  }
+}
+check(
+  'animated images in posts stay animated',
+  animatedImages.size > 0 && lostAnimations.length === 0,
+  [`${animatedImages.size} animated`, ...lostAnimations].join('; '),
+);
 
 // --- Printing: the focused window as a document, not a picture of the desktop ---
 {
