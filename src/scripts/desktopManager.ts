@@ -38,6 +38,7 @@ import {
   WINDOW_EDGE_MARGIN,
   windowTitle,
 } from '@/utils/retro';
+import { savePlace } from '@/scripts/readingPlace';
 import { idFromHash, parsePostLink } from '@/utils/postLinks';
 
 import type {
@@ -1397,6 +1398,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
 
     if (target.closest('[data-reader-mode]')) {
+      // The page that comes next is the one in the address.
+      const win = state.windows.find((w) => w.url === location.pathname);
+      const scroller = win && scrollerOf(win);
+      if (scroller) savePlace(scroller);
       document.cookie = 'retro-os=0; path=/; max-age=31536000; samesite=lax';
       location.reload();
       return;

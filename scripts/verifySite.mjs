@@ -1512,6 +1512,212 @@ check(
 );
 await deepReader.close();
 
+// --- Switching to reader mode keeps the place in a post ---
+// Runs in the page.
+const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
+{
+  const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
+  const distances = {};
+  const tabStops = {};
+  let keepsHash;
+  for (const [state, path, share] of [
+    ['post', `/blog/${slug}`, 0.6],
+    ['post at a heading', `/blog/${slug}#npm`, 0.2],
+    ['post opened from the archive', '/', 0.4],
+    ['start of a post', `/blog/${slug}`, 0],
+  ]) {
+    const placeContext = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+    });
+    await placeContext.addInitScript(() => {
+      localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+    });
+    const tab = await placeContext.newPage();
+    await tab.goto(`${BASE}${path}`);
+    await tab.waitForFunction(() => window.__osReady === true);
+    if (path === '/') {
+      await tab.locator(`[data-log-slug="${slug}"]`).dispatchEvent('dblclick');
+    }
+    const scroller = tab.locator(
+      `[data-retro-window-id="show:${slug}"] .retro-terminal-show-scroll`,
+    );
+    await scroller.locator('.retro-terminal-prose').waitFor();
+    // The block at the top of the view, and how far down that block it is.
+    const place = await scroller.evaluate((el, part) => {
+      el.scrollTop = part * (el.scrollHeight - el.clientHeight);
+      const { top } = el.getBoundingClientRect();
+      const blocks = [...el.querySelectorAll('.retro-terminal-prose > *')];
+      const index = blocks.findLastIndex(
+        (block) => block.getBoundingClientRect().top <= top,
+      );
+      if (index === -1) return null;
+      const rect = blocks[index].getBoundingClientRect();
+      return { index, progress: Math.min(1, (top - rect.top) / rect.height) };
+    }, share);
+    await Promise.all([
+      tab.waitForEvent('load'),
+      tab.click('[data-reader-mode]'),
+    ]);
+    // The browser scrolls to its own idea of the place after the load event.
+    await tab.waitForTimeout(800);
+    if (path.includes('#')) keepsHash = tab.url() === `${BASE}${path}`;
+    distances[state] = await tab.evaluate(async (at) => {
+      await document.fonts.ready;
+      if (document.documentElement.dataset.reader !== 'true') return null;
+      if (!at) return Math.round(scrollY);
+      const block = document.querySelectorAll('.retro-terminal-prose > *')[
+        at.index
+      ];
+      const { top, height } = block.getBoundingClientRect();
+      return Math.round(top + height * at.progress);
+    }, place);
+    if (state === 'post' || state === 'post at a heading') {
+      const from = await tab.evaluate(() => Math.round(scrollY));
+      await tab.keyboard.press('Tab');
+      await tab.waitForTimeout(600);
+      const to = await tab.evaluate(() => Math.round(scrollY));
+      tabStops[state] = { from, to };
+    }
+    await placeContext.close();
+  }
+  check(
+    'switching to reader mode keeps the place in a post',
+    Object.values(distances).every(
+      // Text that moves when the font arrives can be a few lines off.
+      (distance) => distance !== null && Math.abs(distance) <= 100,
+    ) && keepsHash,
+    `px from the same spot: ${JSON.stringify({ ...distances, keepsHash })}`,
+  );
+  check(
+    'after that switch, the Tab key continues from there',
+    // Within a screen, and not from the first button of the page, nor from the
+    // heading. It can go up a bit, to a link at the start of the paragraph.
+    Object.values(tabStops).every(
+      ({ from, to }) => from > 900 && Math.abs(to - from) < 900,
+    ),
+    JSON.stringify(tabStops),
+  );
+}
+{
+  const path =
+    '/blog/protecting-against-compromised-packages-with-minimum-release-age';
+  const openHalfway = async (hash = '') => {
+    const leaveContext = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+    });
+    const tab = await leaveContext.newPage();
+    await tab.goto(`${BASE}${path}${hash}`);
+    await tab.waitForFunction(() => window.__osReady === true);
+    await tab.$eval('.retro-terminal-show-scroll', (el) => {
+      el.scrollTop = el.scrollHeight / 2;
+    });
+    return tab;
+  };
+  // Before the page has loaded: following a link to a heading, leaving for
+  // another page, and scrolling.
+  const early = {};
+  for (const next of ['heading', 'page', 'wheel']) {
+    const tab = await openHalfway();
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await tab.route('**/nicolas_charpentier*', async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await tab.click('[data-reader-mode]');
+    // At the place, which also has the focus, but still loading.
+    await tab
+      .waitForFunction(
+        () =>
+          document.documentElement.dataset.reader === 'true' &&
+          document.activeElement !== document.body,
+        null,
+        { timeout: 5_000 },
+      )
+      .catch(() => {});
+    await tab.waitForTimeout(100);
+    if (next === 'heading') {
+      await tab.dispatchEvent('#bun a', 'click');
+      release();
+      await tab.waitForLoadState('load');
+      await tab.waitForTimeout(1000);
+      early.pxToHeading = await tab.evaluate(() =>
+        Math.round(document.querySelector('#bun').getBoundingClientRect().top),
+      );
+      await tab.evaluate(() => history.back());
+    } else if (next === 'wheel') {
+      await tab.mouse.move(700, 450);
+      await tab.mouse.wheel(0, 900);
+      await tab.waitForTimeout(500);
+      [early.scrolledTo] = await tab.evaluate(scrollState);
+      release();
+      await tab.waitForLoadState('load');
+    } else {
+      await tab.evaluate(() => scrollBy({ top: 900, behavior: 'instant' }));
+      [early.left] = await tab.evaluate(scrollState);
+      await tab.goto(`${BASE}/contact`, { waitUntil: 'commit' });
+      release();
+      await tab.goBack();
+    }
+    await tab.waitForTimeout(1000);
+    const [position, restoration] = await tab.evaluate(scrollState);
+    if (next === 'page') early.back = position;
+    if (next === 'wheel') early.stayedAt = position;
+    early[next] = restoration;
+    await tab.context().close();
+  }
+  check(
+    'reader mode lets go of the place when the reader moves on while it loads',
+    Math.abs(early.pxToHeading) <= 100 &&
+      Math.abs(early.back - early.left) <= 200 &&
+      Math.abs(early.stayedAt - early.scrolledTo) <= 100 &&
+      early.heading === 'auto' &&
+      early.page === 'auto' &&
+      early.wheel === 'auto',
+    JSON.stringify(early),
+  );
+
+  // An empty response cancels the switch, like the Stop button. The place it
+  // stored is no longer the right one.
+  const landings = {};
+  for (const next of ['a later visit', 'a switch from the title']) {
+    const cancelled = await openHalfway('#npm');
+    await cancelled.route(
+      `**${path}`,
+      (route) => route.fulfill({ status: 204 }),
+      { times: 1 },
+    );
+    await cancelled.click('[data-reader-mode]');
+    await cancelled.waitForTimeout(300);
+    const isCancelled = await cancelled.evaluate(
+      () =>
+        document.documentElement.dataset.reader !== 'true' &&
+        location.hash === '#npm',
+    );
+    if (next === 'a later visit') {
+      await cancelled.goto(`${BASE}${path}?from=bookmark`);
+    } else {
+      await cancelled.$eval('.retro-terminal-show-scroll', (el) => {
+        el.scrollTop = 0;
+      });
+      await cancelled.click('[data-reader-mode]');
+      await cancelled.waitForFunction(
+        () => document.documentElement.dataset.reader === 'true',
+      );
+    }
+    await cancelled.waitForTimeout(800);
+    landings[next] = isCancelled && (await cancelled.evaluate(scrollState));
+    await cancelled.context().close();
+  }
+  check(
+    'a cancelled switch to reader mode leaves no place behind',
+    Object.values(landings).every((state) => String(state) === '0,auto'),
+    JSON.stringify(landings),
+  );
+}
+
 // --- Reader mode: text has a contrast of 4.5:1 or more (WCAG AA) ---
 // axe doesn't judge gradient text, nor the colors of links on hover.
 const contrastIssues = [];
