@@ -1880,25 +1880,28 @@ for (const slug of slugs) {
   const source = readFileSync(
     new URL(`../posts/${slug}.mdx`, import.meta.url),
     'utf8',
-  ).replace(/^ogImage:.*$/m, '');
-  for (const image of new Set(
-    source.match(/\/static\/images\/[^\s'"`)}>]+\.(?:png|gif|webp)/g),
-  )) {
+  );
+  // The banner, `src` attributes and Markdown images, but not links to a file.
+  const shown = source.matchAll(
+    /(?:^image:|\bsrc=|!\[[^\]]*\]\()[\s{'"`]*(\/static\/images\/[^\s'"`)}>?]+\.(?:png|gif|webp))/gm,
+  );
+  for (const image of new Set(Array.from(shown, (match) => match[1]))) {
     const file = readFileSync(new URL(`../public${image}`, import.meta.url));
     if (!(await isAnimatedImage(file))) continue;
     animatedImages.add(image);
     for (const path of [`/blog/${slug}`, `/blog/${slug}/content`]) {
       const html = await (await fetch(`${BASE}${path}`)).text();
-      const tag = html
-        .match(/<img[^>]*>/g)
-        ?.find((img) => img.includes(` src="${image}"`));
-      if (!tag) {
-        lostAnimations.push(`${image} is not on ${path}`);
-        continue;
-      }
-      const srcset = tag.match(/ srcset="([^"]*)"/)?.[1] ?? '';
-      const offered = srcset.split(',').map((item) => item.trim().split(' ')[0]);
-      for (const url of [image, ...offered.filter(Boolean)]) {
+      const tags = (html.match(/<img[^>]*>/g) ?? []).filter(
+        (tag) => tag.match(/ src="([^"?]*)/)?.[1] === image,
+      );
+      if (tags.length === 0) lostAnimations.push(`${image} is not on ${path}`);
+      const offered = tags.flatMap((tag) =>
+        (tag.match(/ srcset="([^"]*)"/)?.[1] ?? '')
+          .split(',')
+          .map((candidate) => candidate.trim().split(' ')[0])
+          .filter(Boolean),
+      );
+      for (const url of new Set([image, ...offered])) {
         const served = await fetch(`${BASE}${url}`);
         const body = Buffer.from(await served.arrayBuffer());
         if (!served.ok || !(await isAnimatedImage(body))) {
