@@ -13,6 +13,8 @@ import {
   branchOf,
   formatLongDate,
   isBranch,
+  LEGAL_VARIANTS,
+  legalWinId,
   termFitWidth,
   windowTitle,
 } from '@/utils/retro';
@@ -29,9 +31,7 @@ import type { LegalWindowVariant, TermPost } from '@/utils/retro';
 type Focused =
   | 'term'
   | 'show'
-  | 'legal:disclaimer'
-  | 'legal:privacy-policy'
-  | 'legal:contact'
+  | `legal:${LegalWindowVariant}`
   | 'github'
   | 'not-found';
 
@@ -68,9 +68,9 @@ const showMetaAfter = post
     (showBranch ? `\nrefs:   refs/heads/${showBranch}` : '') +
     (showOtherTags.length > 0 ? `\ntopic:  ${showOtherTags.join(', ')}` : '')
   : '';
-const legalVariant = focused.startsWith('legal:')
-  ? (focused.slice(6) as LegalWindowVariant)
-  : undefined;
+const legalVariant = LEGAL_VARIANTS.find(
+  (variant) => focused === legalWinId(variant),
+);
 const legalTitles: Record<LegalWindowVariant, string> = {
   'disclaimer': 'DISCLAIMER',
   'privacy-policy': 'PRIVACY POLICY',
@@ -297,8 +297,8 @@ const termFitW = termFitWidth(posts);
     {
       legalVariant && (
         <Window
-          id={`legal:${legalVariant}`}
-          title={windowTitle(`legal:${legalVariant}`, posts)}
+          id={legalWinId(legalVariant)}
+          title={windowTitle(legalWinId(legalVariant), posts)}
           active
         >
           <div class="retro-terminal-legal-window">

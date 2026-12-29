@@ -1589,6 +1589,45 @@ section('back to a missing address', async ({ context }) => {
   await page2.close();
 });
 
+section('legal pages in the history', async ({ context }) => {
+  const { desk, open, address, settle } = await openDesk(context);
+  const wrong = [];
+  for (const path of ['/disclaimer', '/privacy-policy', '/contact']) {
+    await open('/', 1440, 900);
+    await desk.evaluate(() => (window.isFirstDocument = true));
+    await desk.click(`.retro-terminal-footer a[href="${path}"]`);
+    await settle();
+    const opened = await address();
+    await desk.goBack();
+    await settle();
+    // The window is still open in the first round, and gone in the second.
+    for (const isClosed of [false, true]) {
+      const legal = `[data-retro-window-id="legal:${path.slice(1)}"]`;
+      if (isClosed) {
+        await desk.goBack();
+        await settle();
+        await desk.locator(`${legal} .retro-terminal-close`).click();
+        await settle();
+      }
+      await desk.goForward();
+      await settle();
+      const again = await address();
+      const inPlace = await desk.evaluate(() => window.isFirstDocument);
+      const inFront = await desk
+        .locator(`${legal}.retro-terminal-window--active`)
+        .count();
+      if (again !== opened || !inPlace || inFront !== 1) {
+        wrong.push(JSON.stringify({ path, isClosed, again, inPlace, inFront }));
+      }
+    }
+  }
+  check(
+    'Forward to a legal page brings its window back without a reload',
+    wrong.length === 0,
+    wrong.join(', '),
+  );
+});
+
 // --- Tag pages list their own posts in the terminal, like in reader mode ---
 section('tag pages', async ({ browser }) => {
   const tagContext = await browser.newContext({

@@ -38,7 +38,11 @@ export const GITHUB_ID = 'github';
 export const STORAGE_KEY = 'retro-terminal-state:v1';
 export const AGENT_INTRO_SEEN_KEY = 'retro-terminal-agent-intro-seen:v1';
 
-export type LegalWindowVariant = 'disclaimer' | 'privacy-policy' | 'contact';
+/** The pages at `/${variant}` that open in a window of their own. */
+export const LEGAL_VARIANTS = ['disclaimer', 'privacy-policy', 'contact'] as const;
+export type LegalWindowVariant = (typeof LEGAL_VARIANTS)[number];
+export const legalVariantAt = (path: string) =>
+  LEGAL_VARIANTS.find((variant) => path === `/${variant}`);
 export const showWinId = (slug: string) => `show:${slug}`;
 export const legalWinId = (variant: LegalWindowVariant) => `legal:${variant}`;
 export const projectWinId = (id: string) => `project:${id}`;
