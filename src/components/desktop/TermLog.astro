@@ -71,8 +71,8 @@ const laneX = (i: number) => GRAPH_MAIN_X + GRAPH_LANE_GAP * (i + 1);
     </div>
   ) : (
     <div class="retro-terminal-prompt-meta">
-      connected to charpeni.com · {posts.length} commits · 6 branches · HEAD at{' '}
-      {posts.length > 0 ? shortHash(posts[0].slug) : '—'}
+      connected to charpeni.com · {posts.length} commits · {lanes.length}{' '}
+      branches · HEAD at {posts.length > 0 ? shortHash(posts[0].slug) : '—'}
     </div>
   )
 }
