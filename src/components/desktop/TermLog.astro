@@ -80,7 +80,7 @@ const laneColor = (branch: string) =>
   )
 }
 <div class="retro-terminal-content" tabindex="0">
-  <div class="retro-terminal-log">
+  <div class="retro-terminal-log" data-log-tag={tag}>
     {
       posts.map((post, index) => {
         const row = graph.rows[index];

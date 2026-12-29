@@ -263,6 +263,16 @@ function copyMarkdown(
     });
 }
 
+function readStoredState(): StoredDesktopState {
+  try {
+    return JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ?? '{}',
+    ) as StoredDesktopState;
+  } catch {
+    return {};
+  }
+}
+
 function readPostsIndex(): TermPost[] {
   const el = document.querySelector('[data-posts-index]');
   if (!el?.textContent) return [];
@@ -302,15 +312,7 @@ function setBody(el: HTMLElement, ...nodes: Array<Node | string>) {
 }
 
 function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
-  const storedState = (() => {
-    try {
-      return JSON.parse(
-        localStorage.getItem(STORAGE_KEY) ?? '{}',
-      ) as StoredDesktopState;
-    } catch {
-      return {};
-    }
-  })();
+  const storedState = readStoredState();
   const state = {
     windows: [] as Win[],
     focusedId: null as string | null,
@@ -351,12 +353,13 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   const rowEls = [
     ...desktopEl.querySelectorAll<HTMLElement>('[data-log-index]'),
   ];
-  /** The posts in the archive window, row by row. A tag page lists only its
-   * own, so the stored cursor, a row of the whole archive, isn't for it. */
+  /** The posts in the archive window, row by row. */
   const logPosts = rowEls.flatMap(
     (row) => posts.find((p) => p.slug === row.dataset.logSlug) ?? [],
   );
-  const listsAllPosts = logPosts.length === posts.length;
+  /** A tag page lists only its own posts. The stored cursor is a row of the
+   * whole archive, so a tag page neither uses nor changes it. */
+  const isTagPage = desktopEl.querySelector('[data-log-tag]') !== null;
 
   const winById = (id: string) => state.windows.find((w) => w.id === id);
   const nextZ = () => ++zCounter;
@@ -366,7 +369,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          cursor: listsAllPosts ? state.cursor : storedState.cursor,
+          // Read again, because another tab can have changed it.
+          cursor: isTagPage ? readStoredState().cursor : state.cursor,
           maximized: state.maximized,
         }),
       );
@@ -1209,7 +1213,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     if (selectedDisplay) {
       selectedDisplay.textContent = String(state.cursor + 1);
     }
-    persistState();
+    if (!isTagPage) persistState();
   }
 
   // --- Adopt server-rendered windows ---
@@ -1237,7 +1241,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     let initial = match ? logPosts.findIndex((p) => p.slug === match[1]) : -1;
     if (
       initial < 0 &&
-      listsAllPosts &&
+      !isTagPage &&
       typeof storedState.cursor === 'number' &&
       storedState.cursor >= 0 &&
       storedState.cursor < logPosts.length

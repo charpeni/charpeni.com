@@ -724,6 +724,7 @@ html:not([data-reader]) {
   white-space: pre-wrap;
 }
 .retro-terminal-prompt-meta--tag {
+  color: #5a5345;
   white-space: normal;
 }
 .retro-terminal-prompt-meta--tag b {

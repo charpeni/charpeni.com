@@ -983,12 +983,19 @@ await page2.close();
     posts.length > 1 && (await rows()).join() === posts.join(),
   );
 
-  // Rows are counted per page, so the archive keeps the one selected there.
-  await load('/');
+  // Rows are counted per page, so the archive keeps the one selected there,
+  // also when that happens in another tab while a tag page is open.
+  await load('/tags/react');
+  const homepage = await tagContext.newPage();
+  await homepage.goto(`${BASE}/`);
+  await homepage.waitForFunction(() => window.__osReady === true);
   for (let row = 0; row < posts.length + 3; row += 1) {
-    await tagPage.keyboard.press('ArrowDown');
+    await homepage.keyboard.press('ArrowDown');
   }
-  const selectedBefore = await selected();
+  const selectedBefore = String(posts.length + 3);
+  await homepage.close();
+  await tagPage.keyboard.press('ArrowDown');
+  await tagPage.keyboard.press('Alt+Enter');
   await load('/tags/react');
   expect('starts at the first post', (await selected()) === '0');
   for (const _ of posts) await tagPage.keyboard.press('ArrowDown');
