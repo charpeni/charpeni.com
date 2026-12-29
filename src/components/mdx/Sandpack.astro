@@ -12,11 +12,10 @@ import SandpackReact from '@/components/mdx/SandpackReact';
  * during first paint. Keep the fallback markup in sync with the placeholder
  * there.
  *
- * Islands only hydrate on a server-rendered page, not inside DOM adopted from
- * a fetched partial — so the window manager opens any post containing a
- * Sandpack via a full navigation (data-interactive row → location.assign)
- * rather than window-adoption. Deep links and that full-nav both land on this
- * server-rendered page, where the island hydrates.
+ * Astro puts the inline scripts that start its islands in front of the first
+ * one, in the page and in the /content partial alike. The window manager runs
+ * the ones of a partial, so the island also hydrates in a window that opens
+ * without a page load.
  */
 const props = Astro.props;
 const height = typeof props.height === 'number' ? props.height : 400;

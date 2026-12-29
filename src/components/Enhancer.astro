@@ -3,11 +3,11 @@
  * Page-level content enhancer — the single place that upgrades post content
  * with client behavior, so it works identically on a server-rendered post
  * page (deep link / refresh) AND inside a client-opened terminal window whose
- * content is adopted from a fetched partial. Adopted DOM never runs its own
- * scripts and astro islands don't auto-hydrate there, so everything is driven
- * from here, on load and on the `os:window-opened` event the window manager
- * fires after adopting content. Every step is idempotent (guarded by a
- * data-*-init flag or an existing wrapper) so re-running is safe.
+ * content is adopted from a fetched partial. A partial comes without the
+ * page's scripts, so everything is driven from here, on load and on the
+ * `os:window-opened` event the window manager fires after adopting content.
+ * Every step is idempotent (guarded by a data-*-init flag or an existing
+ * wrapper) so re-running is safe.
  *
  * - Copy-to-clipboard buttons on code blocks (DOM contract from the old
  *   components/CodeBlock.tsx: .code-block wrapper + .copy-code-button,
@@ -15,6 +15,9 @@
  * - External MDX links open in a new tab (old CustomLink behavior).
  * - Giscus comments (framework-agnostic embed; config from the old
  *   components/Comments.tsx).
+ *
+ * Sandpack editors are Astro islands and start on their own (see
+ * mdx/Sandpack.astro).
  */
 ---
 

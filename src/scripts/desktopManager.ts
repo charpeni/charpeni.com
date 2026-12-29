@@ -880,6 +880,9 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     }
     state.windows = state.windows.filter((w) => w !== win);
     win.el.remove();
+    // Astro islands that left the page wait for this event of Astro's router to
+    // unmount, and stay in memory until then. There is no router here.
+    document.dispatchEvent(new Event('astro:after-swap'));
     if (state.focusedId === win.id) state.focusedId = null;
     const top = topWindow();
     if (top) {
@@ -1016,39 +1019,19 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     try {
       const response = await fetch(partialPath);
       if (!response.ok) throw new Error(String(response.status));
-      const doc = new DOMParser().parseFromString(
-        await response.text(),
-        'text/html',
-      );
+      // Unlike with DOMParser, scripts in here run once they are in the page.
+      // The interactive examples (Astro islands) of a post start with them.
+      const content = document
+        .createRange()
+        .createContextualFragment(await response.text());
       if (isStale()) return;
-      // Posts with interactive React islands (Sandpack) can't hydrate inside
-      // adopted DOM — open them as a full navigation to the server-rendered
-      // page, where the terminal re-renders with this window focused and the
-      // island hydrated. But only if this window is still the focused one — if
-      // the user moved to another window during the load, don't yank the page.
-      const navUrl = urlOf(id);
-      if (navUrl && doc.querySelector('astro-island')) {
-        // The next document can't tell the second tap of a double tap from a
-        // new one, so let it pass here first.
-        const wait = rowOpened.at + DOUBLE_TAP_MS - performance.now();
-        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-        if (isStale()) return;
-        if (state.focusedId === id) {
-          // Not location.assign(): with a hash it would stay on this document.
-          history.replaceState({}, '', navUrl + win.hash);
-          location.reload();
-        } else {
-          close(win);
-        }
-        return;
-      }
-      const root = doc.querySelector('[data-window-content]');
+      const root = content.querySelector('[data-window-content]');
       if (!root) throw new Error('malformed partial');
-      setBody(win.el, document.adoptNode(root), statusHtml);
+      setBody(win.el, root, statusHtml);
       syncHeadings();
       restoreWindowFocus(win);
       // Let the page-level enhancers decorate the adopted content (copy
-      // buttons, Giscus) — adopted DOM never ran its own scripts.
+      // buttons, Giscus) — they ran for the page before it was there.
       document.dispatchEvent(
         new CustomEvent('os:window-opened', { detail: { root: win.el } }),
       );
