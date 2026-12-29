@@ -1,7 +1,6 @@
 ---
 import '@shikijs/twoslash/style-rich.css';
 import 'rehype-callouts/theme/obsidian';
-
 import Enhancer from '@/components/Enhancer.astro';
 import ModeCheck from '@/components/ModeCheck.astro';
 import { getImageMeta, SITE_URL } from '@/utils/postMeta';
@@ -41,7 +40,9 @@ const {
   markdownUrl,
 } = Astro.props;
 
-const imagePath = image.startsWith(SITE_URL) ? image.slice(SITE_URL.length) : image;
+const imagePath = image.startsWith(SITE_URL)
+  ? image.slice(SITE_URL.length)
+  : image;
 const imageDimensions = getImageMeta(imagePath);
 
 // Strip query/hash and the on-disk `.html` (build.format 'file') so
@@ -70,16 +71,14 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
     <meta name="author" content="Nicolas Charpentier" />
     <meta property="og:url" content={canonicalUrl} />
     <link rel="canonical" href={canonicalUrl} />
-    {
-      markdownUrl ? (
-        <link
-          rel="alternate"
-          type="text/markdown"
-          href={markdownUrl}
-          title="Markdown source"
-        />
-      ) : null
-    }
+    {markdownUrl ? (
+      <link
+        rel="alternate"
+        type="text/markdown"
+        href={markdownUrl}
+        title="Markdown source"
+      />
+    ) : null}
 
     <meta property="og:type" content={type} />
     <meta property="og:locale" content="en_US" />
@@ -87,8 +86,14 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
     <meta property="og:description" content={description} />
     <meta property="og:title" content={title} />
     <meta property="og:image" content={image} />
-    <meta property="og:image:width" content={String(imageDimensions?.width ?? 1200)} />
-    <meta property="og:image:height" content={String(imageDimensions?.height ?? 630)} />
+    <meta
+      property="og:image:width"
+      content={String(imageDimensions?.width ?? 1200)}
+    />
+    <meta
+      property="og:image:height"
+      content={String(imageDimensions?.height ?? 630)}
+    />
     <meta property="og:image:alt" content={title} />
 
     <meta name="twitter:card" content="summary_large_image" />
@@ -100,22 +105,20 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
     <meta name="twitter:image:alt" content={title} />
 
     {date ? <meta property="article:published_time" content={date} /> : null}
-    {
-      updatedAt ? (
-        <meta property="article:modified_time" content={updatedAt} />
-      ) : null
-    }
-    {tags.map((tag) => <meta property="article:tag" content={tag} />)}
+    {updatedAt ? (
+      <meta property="article:modified_time" content={updatedAt} />
+    ) : null}
+    {tags.map((tag) => (
+      <meta property="article:tag" content={tag} />
+    ))}
 
-    {
-      allLd.map((ld) => (
-        <script
-          is:inline
-          type="application/ld+json"
-          set:html={JSON.stringify(ld)}
-        />
-      ))
-    }
+    {allLd.map((ld) => (
+      <script
+        is:inline
+        type="application/ld+json"
+        set:html={JSON.stringify(ld)}
+      />
+    ))}
 
     <link href="/static/favicons/favicon.ico" rel="shortcut icon" />
     <link href="/static/favicons/site.webmanifest" rel="manifest" />
@@ -167,16 +170,14 @@ const allLd = [websiteLd(), personLd(), ...structuredData];
       `async`, not `defer`: deferred scripts and modules share one queue, in
       document order, so the page's own scripts would wait for this one.
     */}
-    {
-      import.meta.env.PROD && (
-        <script
-          is:inline
-          async
-          crossorigin="anonymous"
-          src="https://insightflare.charpeni.com/script.js?siteId=5db13e79-16ef-4175-9171-47fa27e6cf43"
-        ></script>
-      )
-    }
+    {import.meta.env.PROD && (
+      <script
+        is:inline
+        async
+        crossorigin="anonymous"
+        src="https://insightflare.charpeni.com/script.js?siteId=5db13e79-16ef-4175-9171-47fa27e6cf43"
+      ></script>
+    )}
 
     {/*
       Progressive-enhancement fallback. The terminal desktop is a JS

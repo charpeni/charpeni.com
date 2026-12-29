@@ -10,8 +10,8 @@
  * Math.random is seeded per diagram (gitGraph draws commit ids from it), so
  * re-running the script rewrites unchanged diagrams byte-identically.
  *
- * Only gitGraph is supported: Mermaid's theme <style> is stripped, and
- * src/styles/app.css only styles gitGraph's classes. Another diagram type
+ * Only gitGraph is supported: Mermaid's theme is stripped, and
+ * src/styles/figures.css only styles gitGraph's classes. Another diagram type
  * needs its own `.mermaid-diagram` rules first.
  *
  * Run manually after adding or editing a diagram:
@@ -94,7 +94,7 @@ for (const [id, { source, file }] of diagrams) {
           startOnLoad: false,
           theme: 'base',
           fontFamily: "'Fixel Text'",
-          // Label boxes are sized for this; keep in sync with app.css.
+          // Label boxes are sized for this; keep in sync with figures.css.
           themeVariables: { fontSize: '14px' },
         });
         const type = mermaid.detectType(diagram.source);
@@ -113,10 +113,10 @@ for (const [id, { source, file }] of diagrams) {
   await page.close();
 
   svg = svg
-    // Theme colors come from the site stylesheet instead.
-    .replace(/<style>[\s\S]*?<\/style>/, '')
-    // Gradient for Mermaid's "neo" look, which gitGraph never references.
-    .replace(/<defs><linearGradient[\s\S]*?<\/defs>/, '');
+    // Theme colors and fonts come from the site stylesheet instead.
+    .replace(/ (?:fill|stroke)="(?!none")[^"]*"/g, '')
+    .replace(/ font-(?:family|size)="[^"]*"/g, '')
+    .replace(/;--_[^"]*(?=")/, '');
   await writeFile(path.join(MERMAID_DIR, `${id}.svg`), `${svg}\n`);
   console.log(`Generated src/data/mermaid/${id}.svg (posts/${file})`);
 }

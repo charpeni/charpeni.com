@@ -20,6 +20,8 @@ type Props = {
 const { title, description, markdownUrl, switchTo } = Astro.props;
 const pathname = Astro.url.pathname.replace(/^\/reader\/?/, '/');
 const isHome = pathname === '/';
+const toTerminal =
+  "document.cookie = 'retro-os=1; path=/; max-age=31536000; samesite=lax'; location.reload(); return false";
 ---
 
 <!doctype html>
@@ -30,16 +32,14 @@ const isHome = pathname === '/';
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={new URL(pathname, SITE_URL).href} />
-    {
-      markdownUrl && (
-        <link
-          rel="alternate"
-          type="text/markdown"
-          href={markdownUrl}
-          title="Markdown source"
-        />
-      )
-    }
+    {markdownUrl && (
+      <link
+        rel="alternate"
+        type="text/markdown"
+        href={markdownUrl}
+        title="Markdown source"
+      />
+    )}
     <link
       rel="alternate"
       type="application/rss+xml"
@@ -47,54 +47,43 @@ const isHome = pathname === '/';
       title="Nicolas Charpentier's Blog"
     />
     <link rel="icon" href="/static/favicons/favicon-32x32.png" />
-    <link
-      rel="apple-touch-icon"
-      href="/static/favicons/apple-touch-icon.png"
-    />
+    <link rel="apple-touch-icon" href="/static/favicons/apple-touch-icon.png" />
     <slot name="head" />
     <ModeCheck />
-    {
-      import.meta.env.PROD && (
-        <script
-          is:inline
-          async
-          crossorigin="anonymous"
-          src="https://insightflare.charpeni.com/script.js?siteId=5db13e79-16ef-4175-9171-47fa27e6cf43"
-        />
-      )
-    }
+    {import.meta.env.PROD && (
+      <script
+        is:inline
+        async
+        crossorigin="anonymous"
+        src="https://insightflare.charpeni.com/script.js?siteId=5db13e79-16ef-4175-9171-47fa27e6cf43"
+      />
+    )}
   </head>
   <body>
-    {
-      !isHome && (
-        <header>
-          <a href="/">Nicolas Charpentier</a>
-        </header>
-      )
-    }
+    {!isHome && (
+      <header>
+        <a href="/">Nicolas Charpentier</a>
+      </header>
+    )}
     <main>
       <slot />
     </main>
     <footer class="site links">
-      {
-        !isHome && (
-          <>
-            <a href="/">All posts</a>
-            <a href="/blog/rss.xml">RSS</a>
-          </>
-        )
-      }
+      {!isHome && (
+        <>
+          <a href="/">All posts</a>
+          <a href="/blog/rss.xml">RSS</a>
+        </>
+      )}
       <a href="/contact">Contact</a>
       <a href="/disclaimer">Disclaimer</a>
       <a href="/privacy-policy">Privacy</a>
       {/* The worker answers with the cookie. With JavaScript, a reload keeps the
           Back button from going to this same page again. */}
-      <form
-        method="post"
-        action={switchTo}
-        onsubmit="document.cookie = 'retro-os=1; path=/; max-age=31536000; samesite=lax'; location.reload(); return false"
-      >
-        <button name="mode" value="terminal">Terminal mode</button>
+      <form method="post" action={switchTo} onsubmit={toTerminal}>
+        <button name="mode" value="terminal">
+          Terminal mode
+        </button>
       </form>
     </footer>
   </body>
