@@ -58,6 +58,10 @@
 </nav>
 
 <script>
+  import { restorePlace } from '@/scripts/readingPlace';
+
+  if (document.documentElement.dataset.reader === 'true') restorePlace();
+
   document.getElementById('enter-terminal')?.addEventListener('click', () => {
     document.cookie = 'retro-os=1; path=/; max-age=31536000; samesite=lax';
     location.reload();

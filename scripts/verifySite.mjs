@@ -551,6 +551,57 @@ check(
 );
 await page.screenshot({ path: 'docs/desktop-home.png' });
 
+// --- A post is a window in the terminal, and the page itself elsewhere ---
+{
+  const roles = {};
+  let isTabStop = false;
+  for (const [mode, options] of [
+    ['terminal', {}],
+    ['reader', {}],
+    ['no JavaScript', { javaScriptEnabled: false }],
+  ]) {
+    const roleContext = await browser.newContext(options);
+    if (mode === 'reader') {
+      await roleContext.addCookies([
+        { name: 'retro-os', value: '0', url: BASE },
+      ]);
+    }
+    const rolePage = await roleContext.newPage();
+    await rolePage.goto(`${BASE}/blog/graphql-enums-are-unsafe`);
+    if (mode === 'terminal') {
+      await rolePage.waitForFunction(() => window.__osReady === true);
+      // The Close button is the first stop inside the window.
+      await rolePage.focus('[role="dialog"] .retro-terminal-close');
+      await rolePage.keyboard.press('Shift+Tab');
+      isTabStop = await rolePage.evaluate(
+        () => document.activeElement.role === 'dialog',
+      );
+    }
+    const devtools = await roleContext.newCDPSession(rolePage);
+    const { nodes } = await devtools.send('Accessibility.getFullAXTree');
+    roles[mode] = nodes
+      .filter(
+        ({ ignored, role }) =>
+          !ignored && ['main', 'dialog'].includes(role?.value),
+      )
+      .map(({ role, properties }) =>
+        properties?.some(({ name, value }) => name === 'focusable' && value.value)
+          ? `${role.value}, focusable`
+          : role.value,
+      )
+      .join(' + ');
+    await roleContext.close();
+  }
+  check(
+    'a post is a dialog in the terminal, and the main content without windows',
+    roles.terminal === 'dialog, focusable' &&
+      isTabStop &&
+      roles.reader === 'main' &&
+      roles['no JavaScript'] === 'main',
+    JSON.stringify({ ...roles, isTabStop }),
+  );
+}
+
 // --- Maximized is a choice: an empty desktop must not turn it on ---
 {
   const tab = await context.newPage();
@@ -951,6 +1002,88 @@ check(
   JSON.stringify({ afterNotFound, backToNotFound }),
 );
 await page2.close();
+
+// --- Tag pages list their own posts in the terminal, like in reader mode ---
+{
+  const tagContext = await browser.newContext({
+    viewport: { width: 1400, height: 900 },
+  });
+  const tagPage = await tagContext.newPage();
+  const wrong = [];
+  const expect = (state, condition) => condition || wrong.push(state);
+  const load = async (path) => {
+    await tagPage.goto(`${BASE}${path}`);
+    await tagPage.waitForFunction(() => window.__osReady === true);
+  };
+  const rows = () =>
+    tagPage.$$eval('[data-log-index]', (links) => links.map(({ href }) => href));
+  const selected = () =>
+    tagPage.getAttribute('.retro-terminal-row--selected', 'data-log-index');
+
+  // The first visit, with the intro, which writes the command again.
+  await load('/tags/react');
+  await tagPage.keyboard.press('Shift+Tab');
+  const command = await tagPage.textContent('.retro-terminal-prompt-cmd');
+  expect(`command: ${command.trim()}`, command.includes("--grep='#react'"));
+
+  const posts = await tagPage.$$eval('main h2', (titles) =>
+    titles.map((title) => title.closest('a').href),
+  );
+  expect(
+    `${(await rows()).length} rows for ${posts.length} posts`,
+    posts.length > 1 && (await rows()).join() === posts.join(),
+  );
+
+  // Rows are counted per page, so the archive keeps the one selected there,
+  // also when that happens in another tab while a tag page is open.
+  await load('/tags/react');
+  const homepage = await tagContext.newPage();
+  await homepage.goto(`${BASE}/`);
+  await homepage.waitForFunction(() => window.__osReady === true);
+  for (let row = 0; row < posts.length + 3; row += 1) {
+    await homepage.keyboard.press('ArrowDown');
+  }
+  const selectedBefore = String(posts.length + 3);
+  await homepage.close();
+  await tagPage.keyboard.press('ArrowDown');
+  await tagPage.keyboard.press('Alt+Enter');
+  await load('/tags/react');
+  expect('starts at the first post', (await selected()) === '0');
+  for (const _ of posts) await tagPage.keyboard.press('ArrowDown');
+  expect(
+    'the arrow keys stop at the last post',
+    (await selected()) === String(posts.length - 1),
+  );
+
+  // The last two leave out the lines above the list.
+  for (const [width, height] of [
+    [1400, 900],
+    [1000, 600],
+    [390, 667],
+  ]) {
+    await tagPage.setViewportSize({ width, height });
+    await load('/tags/react');
+    const line = tagPage.locator('[data-window-host] :has(> a[href="/"])');
+    expect(
+      `${width}x${height}: no visible tag and link to all posts`,
+      (await line.isVisible().catch(() => false)) &&
+        (await line.innerText()).includes('react'),
+    );
+  }
+  if (wrong.length === 0) {
+    await tagPage.click('[data-window-host] a[href="/"]');
+    await tagPage.waitForURL(`${BASE}/`);
+    await tagPage.waitForFunction(() => window.__osReady === true);
+    expect('all posts are back', (await rows()).length === POST_COUNT);
+    expect('the selected row is back', (await selected()) === selectedBefore);
+  }
+  check(
+    'a tag page lists its own posts in the terminal, and links to all of them',
+    wrong.length === 0,
+    wrong.join(' / '),
+  );
+  await tagContext.close();
+}
 
 // A link to a heading of another post opens that post at the heading, in a
 // window next to the current one.
@@ -1378,6 +1511,212 @@ check(
   }),
 );
 await deepReader.close();
+
+// --- Switching to reader mode keeps the place in a post ---
+// Runs in the page.
+const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
+{
+  const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
+  const distances = {};
+  const tabStops = {};
+  let keepsHash;
+  for (const [state, path, share] of [
+    ['post', `/blog/${slug}`, 0.6],
+    ['post at a heading', `/blog/${slug}#npm`, 0.2],
+    ['post opened from the archive', '/', 0.4],
+    ['start of a post', `/blog/${slug}`, 0],
+  ]) {
+    const placeContext = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+    });
+    await placeContext.addInitScript(() => {
+      localStorage.setItem('retro-terminal-agent-intro-seen:v1', '1');
+    });
+    const tab = await placeContext.newPage();
+    await tab.goto(`${BASE}${path}`);
+    await tab.waitForFunction(() => window.__osReady === true);
+    if (path === '/') {
+      await tab.locator(`[data-log-slug="${slug}"]`).dispatchEvent('dblclick');
+    }
+    const scroller = tab.locator(
+      `[data-retro-window-id="show:${slug}"] .retro-terminal-show-scroll`,
+    );
+    await scroller.locator('.retro-terminal-prose').waitFor();
+    // The block at the top of the view, and how far down that block it is.
+    const place = await scroller.evaluate((el, part) => {
+      el.scrollTop = part * (el.scrollHeight - el.clientHeight);
+      const { top } = el.getBoundingClientRect();
+      const blocks = [...el.querySelectorAll('.retro-terminal-prose > *')];
+      const index = blocks.findLastIndex(
+        (block) => block.getBoundingClientRect().top <= top,
+      );
+      if (index === -1) return null;
+      const rect = blocks[index].getBoundingClientRect();
+      return { index, progress: Math.min(1, (top - rect.top) / rect.height) };
+    }, share);
+    await Promise.all([
+      tab.waitForEvent('load'),
+      tab.click('[data-reader-mode]'),
+    ]);
+    // The browser scrolls to its own idea of the place after the load event.
+    await tab.waitForTimeout(800);
+    if (path.includes('#')) keepsHash = tab.url() === `${BASE}${path}`;
+    distances[state] = await tab.evaluate(async (at) => {
+      await document.fonts.ready;
+      if (document.documentElement.dataset.reader !== 'true') return null;
+      if (!at) return Math.round(scrollY);
+      const block = document.querySelectorAll('.retro-terminal-prose > *')[
+        at.index
+      ];
+      const { top, height } = block.getBoundingClientRect();
+      return Math.round(top + height * at.progress);
+    }, place);
+    if (state === 'post' || state === 'post at a heading') {
+      const from = await tab.evaluate(() => Math.round(scrollY));
+      await tab.keyboard.press('Tab');
+      await tab.waitForTimeout(600);
+      const to = await tab.evaluate(() => Math.round(scrollY));
+      tabStops[state] = { from, to };
+    }
+    await placeContext.close();
+  }
+  check(
+    'switching to reader mode keeps the place in a post',
+    Object.values(distances).every(
+      // Text that moves when the font arrives can be a few lines off.
+      (distance) => distance !== null && Math.abs(distance) <= 100,
+    ) && keepsHash,
+    `px from the same spot: ${JSON.stringify({ ...distances, keepsHash })}`,
+  );
+  check(
+    'after that switch, the Tab key continues from there',
+    // Within a screen, and not from the first button of the page, nor from the
+    // heading. It can go up a bit, to a link at the start of the paragraph.
+    Object.values(tabStops).every(
+      ({ from, to }) => from > 900 && Math.abs(to - from) < 900,
+    ),
+    JSON.stringify(tabStops),
+  );
+}
+{
+  const path =
+    '/blog/protecting-against-compromised-packages-with-minimum-release-age';
+  const openHalfway = async (hash = '') => {
+    const leaveContext = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+    });
+    const tab = await leaveContext.newPage();
+    await tab.goto(`${BASE}${path}${hash}`);
+    await tab.waitForFunction(() => window.__osReady === true);
+    await tab.$eval('.retro-terminal-show-scroll', (el) => {
+      el.scrollTop = el.scrollHeight / 2;
+    });
+    return tab;
+  };
+  // Before the page has loaded: following a link to a heading, leaving for
+  // another page, and scrolling.
+  const early = {};
+  for (const next of ['heading', 'page', 'wheel']) {
+    const tab = await openHalfway();
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await tab.route('**/nicolas_charpentier*', async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await tab.click('[data-reader-mode]');
+    // At the place, which also has the focus, but still loading.
+    await tab
+      .waitForFunction(
+        () =>
+          document.documentElement.dataset.reader === 'true' &&
+          document.activeElement !== document.body,
+        null,
+        { timeout: 5_000 },
+      )
+      .catch(() => {});
+    await tab.waitForTimeout(100);
+    if (next === 'heading') {
+      await tab.dispatchEvent('#bun a', 'click');
+      release();
+      await tab.waitForLoadState('load');
+      await tab.waitForTimeout(1000);
+      early.pxToHeading = await tab.evaluate(() =>
+        Math.round(document.querySelector('#bun').getBoundingClientRect().top),
+      );
+      await tab.evaluate(() => history.back());
+    } else if (next === 'wheel') {
+      await tab.mouse.move(700, 450);
+      await tab.mouse.wheel(0, 900);
+      await tab.waitForTimeout(500);
+      [early.scrolledTo] = await tab.evaluate(scrollState);
+      release();
+      await tab.waitForLoadState('load');
+    } else {
+      await tab.evaluate(() => scrollBy({ top: 900, behavior: 'instant' }));
+      [early.left] = await tab.evaluate(scrollState);
+      await tab.goto(`${BASE}/contact`, { waitUntil: 'commit' });
+      release();
+      await tab.goBack();
+    }
+    await tab.waitForTimeout(1000);
+    const [position, restoration] = await tab.evaluate(scrollState);
+    if (next === 'page') early.back = position;
+    if (next === 'wheel') early.stayedAt = position;
+    early[next] = restoration;
+    await tab.context().close();
+  }
+  check(
+    'reader mode lets go of the place when the reader moves on while it loads',
+    Math.abs(early.pxToHeading) <= 100 &&
+      Math.abs(early.back - early.left) <= 200 &&
+      Math.abs(early.stayedAt - early.scrolledTo) <= 100 &&
+      early.heading === 'auto' &&
+      early.page === 'auto' &&
+      early.wheel === 'auto',
+    JSON.stringify(early),
+  );
+
+  // An empty response cancels the switch, like the Stop button. The place it
+  // stored is no longer the right one.
+  const landings = {};
+  for (const next of ['a later visit', 'a switch from the title']) {
+    const cancelled = await openHalfway('#npm');
+    await cancelled.route(
+      `**${path}`,
+      (route) => route.fulfill({ status: 204 }),
+      { times: 1 },
+    );
+    await cancelled.click('[data-reader-mode]');
+    await cancelled.waitForTimeout(300);
+    const isCancelled = await cancelled.evaluate(
+      () =>
+        document.documentElement.dataset.reader !== 'true' &&
+        location.hash === '#npm',
+    );
+    if (next === 'a later visit') {
+      await cancelled.goto(`${BASE}${path}?from=bookmark`);
+    } else {
+      await cancelled.$eval('.retro-terminal-show-scroll', (el) => {
+        el.scrollTop = 0;
+      });
+      await cancelled.click('[data-reader-mode]');
+      await cancelled.waitForFunction(
+        () => document.documentElement.dataset.reader === 'true',
+      );
+    }
+    await cancelled.waitForTimeout(800);
+    landings[next] = isCancelled && (await cancelled.evaluate(scrollState));
+    await cancelled.context().close();
+  }
+  check(
+    'a cancelled switch to reader mode leaves no place behind',
+    Object.values(landings).every((state) => String(state) === '0,auto'),
+    JSON.stringify(landings),
+  );
+}
 
 // --- Reader mode: text has a contrast of 4.5:1 or more (WCAG AA) ---
 // axe doesn't judge gradient text, nor the colors of links on hover.
@@ -2130,6 +2469,47 @@ check(
     )),
 );
 await introContext.close();
+
+// It holds back the list of posts, so it has to be short. Behind another window
+// nobody sees it, so there it waits for the first visit to the archive.
+{
+  const played = {};
+  for (const path of ['/', '/blog/graphql-enums-are-unsafe', '/contact']) {
+    const freshContext = await browser.newContext({
+      viewport: { width: 1400, height: 900 },
+    });
+    const fresh = await freshContext.newPage();
+    await fresh.addInitScript(() => {
+      new MutationObserver(() => {
+        const isPlaying =
+          document.querySelector('.retro-terminal-content--loading') !== null;
+        if (isPlaying) window.__introStart ??= performance.now();
+        else if (window.__introStart) window.__introEnd ??= performance.now();
+      }).observe(document, { childList: true, subtree: true });
+    });
+    await fresh.goto(`${BASE}${path}`);
+    await fresh.waitForFunction(() => window.__osReady === true);
+    played[path] = await fresh.evaluate(
+      () =>
+        window.__introStart !== undefined ||
+        localStorage.getItem('retro-terminal-agent-intro-seen:v1') !== null,
+    );
+    if (path === '/') {
+      await fresh.waitForFunction(() => window.__introEnd);
+      played[path] = await fresh.evaluate(() =>
+        Math.round(window.__introEnd - window.__introStart),
+      );
+    }
+    await freshContext.close();
+  }
+  check(
+    'the intro takes under 2 s, and only plays when the archive is in front',
+    played['/'] < 2000 &&
+      played['/blog/graphql-enums-are-unsafe'] === false &&
+      played['/contact'] === false,
+    JSON.stringify(played),
+  );
+}
 
 // --- Desktop wallpaper: paints and geometry across size + density ---
 // `viewport: null` leaves the density alone, and the override is cleared
