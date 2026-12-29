@@ -581,8 +581,16 @@ await page.screenshot({ path: 'docs/desktop-home.png' });
   const withoutMain = [];
   for (const path of ['/', '/tags/react', '/contributions', '/contact', '/nope']) {
     const html = await (await page.request.get(`${BASE}${path}`)).text();
-    const mains = html.split('role="main"').slice(1);
-    if (mains.length !== 1 || !mains[0].includes('<h1')) withoutMain.push(path);
+    const isMain = await page.evaluate((source) => {
+      const doc = new DOMParser().parseFromString(source, 'text/html');
+      const [main, other] = doc.querySelectorAll('main, [role="main"]');
+      return (
+        !other &&
+        main?.matches('.retro-terminal-window--active') &&
+        main.querySelector('h1') !== null
+      );
+    }, html);
+    if (!isMain) withoutMain.push(path);
   }
   check(
     'the active window is the main content of the page in the HTML',
@@ -1408,6 +1416,22 @@ await sp.waitForFunction(
 check(
   'deep link: every Sandpack editor mounts once scrolled to (React root)',
   (await sp.locator('.sp-wrapper').count()) >= 4,
+);
+// Sandpack adds its styles when it starts, after the ones of the site.
+const editorLayouts = {};
+for (const width of [700, 1400]) {
+  await sp.setViewportSize({ width, height: 900 });
+  editorLayouts[width] = await sp.evaluate(() => {
+    const [editor, preview] = ['.sp-editor', '.sp-preview'].map((selector) =>
+      document.querySelector(selector).getBoundingClientRect(),
+    );
+    return editor.top === preview.top && editor.right <= preview.left + 1;
+  });
+}
+check(
+  'a Sandpack editor and its preview are side by side from 700 px',
+  Object.values(editorLayouts).every(Boolean),
+  JSON.stringify(editorLayouts),
 );
 await sp.goto(`${BASE}/`, { waitUntil: 'networkidle' });
 await sp.waitForFunction(() => window.__osReady === true);
