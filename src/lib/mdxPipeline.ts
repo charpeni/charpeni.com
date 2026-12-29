@@ -14,7 +14,6 @@ import { visit } from 'unist-util-visit';
 import { rehypeMermaid } from './mermaidDiagrams.ts';
 
 type ShikiTransformer = ReturnType<typeof transformerTwoslash>;
-type ShikiOptions = Parameters<NonNullable<ShikiTransformer['preprocess']>>[1];
 
 /**
  * The MDX rehype pipeline, ported verbatim from the Next.js site's
@@ -112,8 +111,8 @@ function createTwoslashRenderer() {
   return renderer;
 }
 
-function isTwoslash(options: ShikiOptions) {
-  return options.meta?.__raw?.split(/\s+/).includes('twoslash') ?? false;
+function isTwoslash(meta?: string) {
+  return meta?.split(/\s+/).includes('twoslash') ?? false;
 }
 
 function extractCopyableTwoslashCode(code: string) {
@@ -152,7 +151,7 @@ function transformerTwoslashCopySource(): ShikiTransformer[] {
       name: 'capture-twoslash-copy-source',
       enforce: 'pre',
       preprocess(code, options) {
-        if (isTwoslash(options)) {
+        if (isTwoslash(options.meta?.__raw)) {
           copySource = extractCopyableTwoslashCode(code);
         }
       },
@@ -185,7 +184,7 @@ function normalizeInlineTwoslashQueries(): ShikiTransformer {
   return {
     name: 'normalize-inline-twoslash-queries',
     preprocess(code, options) {
-      if (!isTwoslash(options)) return;
+      if (!isTwoslash(options.meta?.__raw)) return;
 
       // `[^\S\r\n]` is `\s` without CR and LF. With `\s`, a query on the next
       // line moved from the code it points at to the declared name.

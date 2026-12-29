@@ -43,8 +43,10 @@ export const COLORS = {
   titlebarText: '#f4ecd8',
 };
 
-async function loadFont(file: string) {
-  return createFont(await readFile(path.join(FONTS_DIR, file))) as Font;
+async function loadFont(file: string): Promise<Font> {
+  const font = createFont(await readFile(path.join(FONTS_DIR, file)));
+  if (!font || !('layout' in font)) throw new Error(`${file} isn't one font`);
+  return font;
 }
 export const mono = await loadFont('JetBrainsMono-Regular.woff2');
 export const monoBold = await loadFont('JetBrainsMono-Bold.woff2');

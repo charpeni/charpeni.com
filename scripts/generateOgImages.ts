@@ -25,15 +25,13 @@ import path from 'node:path';
 import { isBranchTag, shortHash } from '../src/utils/graph.ts';
 import { buildCard } from './ogTerminalCard.ts';
 
+import type { Post } from '../src/utils/postMeta.ts';
 import type { CardLine } from './ogTerminalCard.ts';
 
-type Frontmatter = {
-  title?: string;
-  image?: string;
-  ogImage?: string;
-  publishedAt?: string;
-  tags?: string[];
-};
+/** What the script reads, before anything has checked it. */
+type Frontmatter = Partial<
+  Pick<Post['data'], 'title' | 'image' | 'ogImage' | 'publishedAt' | 'tags'>
+>;
 
 /**
  * Minimal frontmatter reader for the fields this script needs — gray-matter
@@ -102,7 +100,7 @@ const IMAGES_DIR = path.join(ROOT, 'public', 'static', 'images');
 
 async function generateForPost(
   slug: string,
-  data: Pick<Frontmatter, 'publishedAt' | 'tags'> & { title: string },
+  data: Frontmatter & Pick<Post['data'], 'title'>,
   body: string,
 ): Promise<void> {
   const outDir = path.join(IMAGES_DIR, slug);
