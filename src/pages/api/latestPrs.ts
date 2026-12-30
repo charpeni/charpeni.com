@@ -3,18 +3,18 @@ import type { APIRoute } from 'astro';
 // Runtime proxy for the PR feed — the one route in the site that is not
 // prerendered (astro.config.mjs prerenders everything else). Ported from
 // pages/api/latestPrs.ts with identical parsing, response shape, and error
-// handling. The shape of each entry is the terminal's `LatestPr`; the type
-// is defined here (the endpoint is the source of truth for the wire format)
-// so the API route has no dependency on terminal component internals.
+// handling. `LatestPrs` is the response, which the window manager reads.
 export const prerender = false;
 
-export type LatestPr = {
+type LatestPr = {
   title: string;
   url: string;
   repo: string;
   number: string;
   publishedAt: string;
 };
+
+export type LatestPrs = { prs: LatestPr[] };
 
 function decodeXml(text: string) {
   return text
@@ -105,7 +105,7 @@ export const GET: APIRoute = async ({ request }) => {
 
   const xml = await response.text();
   const result = jsonResponse(
-    { prs: parseFeed(xml) },
+    { prs: parseFeed(xml) } satisfies LatestPrs,
     {
       headers: {
         'Cache-Control':

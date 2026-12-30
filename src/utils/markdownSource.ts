@@ -1,7 +1,7 @@
 import { absolutizeMarkdownLinks } from '@/utils/absolutizeMarkdownLinks';
 import { SITE_URL } from '@/utils/postMeta';
 
-import type { CollectionEntry } from 'astro:content';
+import type { Post } from '@/utils/postMeta';
 
 // Raw .mdx sources, bundled by Vite instead of read with node:fs so the
 // prerender also works inside the Cloudflare sandbox (no filesystem there).
@@ -16,7 +16,7 @@ const RAW_POSTS = import.meta.glob('/posts/*.mdx', {
  * route pages/api/blog/[slug].ts served, but computed once at build time.
  */
 export async function getAbsolutizedSource(
-  post: CollectionEntry<'posts'>,
+  post: Post,
 ): Promise<string> {
   const loader = RAW_POSTS[`/posts/${post.id}.mdx`];
   if (!loader) {

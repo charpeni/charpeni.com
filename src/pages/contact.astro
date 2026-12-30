@@ -3,20 +3,11 @@ import { getCollection } from 'astro:content';
 
 import DesktopShell from '@/components/desktop/DesktopShell.astro';
 import BaseLayout from '@/layouts/BaseLayout.astro';
-import { getReadingStats, sortByPublishedAt } from '@/utils/postMeta';
+import { sortByPublishedAt, toTermPost } from '@/utils/postMeta';
 import { contactPageLd } from '@/utils/structuredData';
 
-import type { TermPost } from '@/utils/retro';
-
 const all = sortByPublishedAt(await getCollection('posts'));
-const termPosts: TermPost[] = all.map((p) => ({
-  slug: p.id,
-  title: p.data.title,
-  publishedAt: p.data.publishedAt,
-  tags: p.data.tags,
-  readingTimeText: getReadingStats(p.body ?? '').readingTime.text,
-  image: p.data.image,
-}));
+const termPosts = all.map((p) => toTermPost(p));
 ---
 
 <BaseLayout

@@ -7,4 +7,6 @@ declare module 'rehype-callouts/theme/obsidian';
 interface Window {
   /** Set in src/pages/reader/blog/[slug].astro, for readingPlace.ts. */
   __hasMovedOn?: boolean;
+  /** Set in desktopManager.ts, for the browser checks. */
+  __osReady?: boolean;
 }

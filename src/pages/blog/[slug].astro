@@ -9,14 +9,12 @@ import BaseLayout from '@/layouts/BaseLayout.astro';
 import {
   getBlurDataURL,
   getOgImagePath,
-  getReadingStats,
   getResponsiveImage,
   SITE_URL,
   sortByPublishedAt,
+  toTermPost,
 } from '@/utils/postMeta';
 import { blogPostingLd, breadcrumbLd } from '@/utils/structuredData';
-
-import type { TermPost } from '@/utils/retro';
 
 export async function getStaticPaths() {
   const posts = await getCollection('posts');
@@ -25,14 +23,7 @@ export async function getStaticPaths() {
 
 const { post } = Astro.props;
 const all = sortByPublishedAt(await getCollection('posts'));
-const termPosts: TermPost[] = all.map((p) => ({
-  slug: p.id,
-  title: p.data.title,
-  publishedAt: p.data.publishedAt,
-  tags: p.data.tags,
-  readingTimeText: getReadingStats(p.body ?? '').readingTime.text,
-  image: p.data.image,
-}));
+const termPosts = all.map((p) => toTermPost(p));
 const termPost = termPosts.find((p) => p.slug === post.id)!;
 
 const { Content } = await render(post);

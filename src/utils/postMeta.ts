@@ -9,17 +9,17 @@ import type { CollectionEntry } from 'astro:content';
 // unlike fs.existsSync, also works in the Cloudflare prerender sandbox.
 const OG_CARDS = import.meta.glob('/public/static/images/*/og.png');
 
-type ImageMeta = Record<
-  string,
-  {
-    size: number;
-    mimeType: string;
-    width: number;
-    height: number;
-    blurDataURL?: string;
-    variants?: { w: number; path: string }[];
-  }
->;
+type ImageMeta = {
+  size: number;
+  mimeType: string;
+  width: number;
+  height: number;
+  blurDataURL?: string;
+  variants?: { w: number; path: string }[];
+};
+
+/** By path, such as `/static/images/…`. */
+const images: Record<string, ImageMeta | undefined> = imageMeta;
 
 export const SITE_URL = 'https://charpeni.com';
 
@@ -45,6 +45,19 @@ export function getReadingStats(body: string) {
   };
   if (import.meta.env.PROD) statsByBody.set(body, stats);
   return stats;
+}
+
+/** A post as the terminal lists it. Each terminal page has all of them as JSON,
+ * so leave out what the terminal doesn't use. */
+export type TermPost = Pick<Post['data'], 'title' | 'publishedAt' | 'tags'> & {
+  slug: Post['id'];
+  readingTimeText: string;
+};
+
+export function toTermPost({ id, data, body }: Post): TermPost {
+  const { title, publishedAt, tags } = data;
+  const readingTimeText = getReadingStats(body ?? '').readingTime.text;
+  return { slug: id, title, publishedAt, tags, readingTimeText };
 }
 
 export function sortByPublishedAt(posts: Post[]) {
@@ -99,17 +112,17 @@ export function getOgImagePath(post: Post): string | undefined {
  */
 export function getBlurDataURL(image: string | undefined): string | undefined {
   if (!image) return undefined;
-  return (imageMeta as ImageMeta)[image]?.blurDataURL;
+  return images[image]?.blurDataURL;
 }
 
 /**
  * Byte size + MIME type for RSS enclosures, and dimensions for og:image (same
  * generated map). Undefined for images no post references.
  */
-export function getImageMeta(image: string):
-  | { size: number; mimeType: string; width: number; height: number }
-  | undefined {
-  return (imageMeta as ImageMeta)[image];
+export function getImageMeta(
+  image: string,
+): Omit<ImageMeta, 'blurDataURL' | 'variants'> | undefined {
+  return images[image];
 }
 
 /**
@@ -120,8 +133,8 @@ export function getImageMeta(image: string):
  */
 export function getResponsiveImage(
   image: string,
-): { srcset: string; width: number; height: number } | undefined {
-  const entry = (imageMeta as ImageMeta)[image];
+): (Pick<ImageMeta, 'width' | 'height'> & { srcset: string }) | undefined {
+  const entry = images[image];
   if (!entry?.variants?.length) return undefined;
   return {
     srcset: entry.variants.map((v) => `${v.path} ${v.w}w`).join(', '),

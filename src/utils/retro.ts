@@ -8,6 +8,8 @@ import {
   termVerticalGeom,
 } from './windowGeometry';
 
+import type { BranchTag } from '@/utils/graph';
+import type { TermPost } from '@/utils/postMeta';
 import type { TermInsets, WinGeom } from './windowGeometry';
 
 // Re-export the pure geometry module so existing importers of '@/utils/retro'
@@ -20,15 +22,6 @@ export * from './windowGeometry';
  * components/retro-terminal/{ids,format,postUtils,geometry}.ts — one module
  * now that the window manager is a single island.
  */
-
-export type TermPost = {
-  slug: string;
-  title: string;
-  publishedAt: string;
-  tags: string[];
-  readingTimeText: string;
-  image?: string;
-};
 
 // --- ids.ts ---
 export const TERM_ID = 'term';
@@ -67,7 +60,7 @@ export function formatLongDate(iso: string): string {
 }
 
 // --- postUtils.ts ---
-export const BRANCH_COLORS: Record<string, string> = {
+export const BRANCH_COLORS: Record<BranchTag, string> = {
   graphql: '#3b8a9e',
   homelab: '#7c5e9e',
   react: '#9a4f00',
@@ -75,7 +68,6 @@ export const BRANCH_COLORS: Record<string, string> = {
   tooling: '#a8443a',
   typescript: '#4a7c3a',
 };
-export const FALLBACK_BRANCH_COLOR = '#b45309';
 
 export const isBranch = (tag: string) => isBranchTag(tag);
 export const branchOf = (post: { tags: string[] }) =>

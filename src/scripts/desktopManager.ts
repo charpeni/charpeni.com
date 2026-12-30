@@ -53,12 +53,9 @@ import {
 import { savePlace } from '@/scripts/readingPlace';
 import { idFromHash, parsePostLink } from '@/utils/postLinks';
 
-import type {
-  LegalWindowVariant,
-  TermInsets,
-  TermPost,
-  WinGeom,
-} from '@/utils/retro';
+import type { LatestPrs } from '@/pages/api/latestPrs';
+import type { TermPost } from '@/utils/postMeta';
+import type { LegalWindowVariant, TermInsets, WinGeom } from '@/utils/retro';
 
 type Kind =
   | 'term'
@@ -1166,26 +1163,26 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const list = body.querySelector('.retro-terminal-prs-list');
     fetch('/api/latestPrs')
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('bad'))))
-      .then((data: { prs: Array<Record<string, string | number>> }) => {
+      .then((data: LatestPrs) => {
         if (!list) return;
         list.innerHTML = '';
         for (const pr of data.prs) {
           const row = document.createElement('a');
           row.className = 'retro-terminal-prs-row';
-          row.href = String(pr.url);
+          row.href = pr.url;
           row.target = '_blank';
           row.rel = 'noopener noreferrer';
           const number = document.createElement('span');
           number.className = 'retro-terminal-prs-number';
-          number.textContent = String(pr.number);
+          number.textContent = pr.number;
           const copy = document.createElement('span');
           copy.className = 'retro-terminal-prs-copy';
           const title = document.createElement('span');
           title.className = 'retro-terminal-prs-title';
-          title.textContent = String(pr.title);
+          title.textContent = pr.title;
           const repo = document.createElement('span');
           repo.className = 'retro-terminal-prs-repo';
-          repo.textContent = `${pr.repo} · ${formatIsoDate(String(pr.publishedAt))}`;
+          repo.textContent = `${pr.repo} · ${formatIsoDate(pr.publishedAt)}`;
           copy.append(title, repo);
           row.append(number, copy);
           list.appendChild(row);
@@ -1803,7 +1800,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   // a tablet leaves its keyboard.
   phoneQuery.addEventListener('change', refitWindows);
 
-  (window as unknown as { __osReady: boolean }).__osReady = true;
+  window.__osReady = true;
 
   playAgentIntro(desktopEl);
 }

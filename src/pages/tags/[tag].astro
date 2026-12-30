@@ -3,9 +3,7 @@ import { getCollection } from 'astro:content';
 
 import DesktopShell from '@/components/desktop/DesktopShell.astro';
 import BaseLayout from '@/layouts/BaseLayout.astro';
-import { getReadingStats, SITE_URL, sortByPublishedAt } from '@/utils/postMeta';
-
-import type { TermPost } from '@/utils/retro';
+import { SITE_URL, sortByPublishedAt, toTermPost } from '@/utils/postMeta';
 
 export async function getStaticPaths() {
   const posts = await getCollection('posts');
@@ -15,14 +13,7 @@ export async function getStaticPaths() {
 
 const { tag } = Astro.params;
 const all = sortByPublishedAt(await getCollection('posts'));
-const termPosts: TermPost[] = all.map((p) => ({
-  slug: p.id,
-  title: p.data.title,
-  publishedAt: p.data.publishedAt,
-  tags: p.data.tags,
-  readingTimeText: getReadingStats(p.body ?? '').readingTime.text,
-  image: p.data.image,
-}));
+const termPosts = all.map((p) => toTermPost(p));
 const count = all.filter((post) => post.data.tags.includes(tag!)).length;
 
 // Port of pages/tags/[tag].tsx: same title/description shapes, breadcrumb

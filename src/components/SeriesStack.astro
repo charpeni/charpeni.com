@@ -3,10 +3,10 @@ import { getCollection } from 'astro:content';
 
 import { getSeriesParts } from '@/utils/postMeta';
 
-import type { CollectionEntry } from 'astro:content';
+import type { Post } from '@/utils/postMeta';
 
 interface Props {
-  post: CollectionEntry<'posts'>;
+  post: Post;
 }
 
 /**
