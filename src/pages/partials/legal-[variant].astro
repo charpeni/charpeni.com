@@ -1,0 +1,19 @@
+---
+import LegalWindowContent from '@/components/desktop/LegalWindowContent.astro';
+import { LEGAL_VARIANTS } from '@/utils/retro';
+
+export const partial = true;
+
+export function getStaticPaths() {
+  return LEGAL_VARIANTS.map((variant) => ({
+    params: { variant },
+    props: { variant },
+  }));
+}
+
+const { variant } = Astro.props;
+---
+
+<div data-window-content>
+  <LegalWindowContent variant={variant} />
+</div>

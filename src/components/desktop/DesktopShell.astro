@@ -1,11 +1,10 @@
 ---
+import LegalWindowContent from '@/components/desktop/LegalWindowContent.astro';
 import PostActions from '@/components/desktop/PostActions.astro';
 import ProjectIcons from '@/components/desktop/ProjectIcons.astro';
 import TermLog from '@/components/desktop/TermLog.astro';
 import Window from '@/components/desktop/Window.astro';
 import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
-import ContactContent from '@/components/reader/ContactContent.astro';
-import LegalContent from '@/components/reader/LegalContent.astro';
 import { ghMonths, githubProfile } from '@/utils/githubProfile';
 import { shortHash } from '@/utils/graph';
 import { getResponsiveImage } from '@/utils/postMeta';
@@ -13,6 +12,8 @@ import {
   branchOf,
   formatLongDate,
   isBranch,
+  legalVariantOf,
+  legalWinId,
   termFitWidth,
   windowTitle,
 } from '@/utils/retro';
@@ -29,9 +30,7 @@ import type { LegalWindowVariant, TermPost } from '@/utils/retro';
 type Focused =
   | 'term'
   | 'show'
-  | 'legal:disclaimer'
-  | 'legal:privacy-policy'
-  | 'legal:contact'
+  | `legal:${LegalWindowVariant}`
   | 'github'
   | 'not-found';
 
@@ -68,14 +67,7 @@ const showMetaAfter = post
     (showBranch ? `\nrefs:   refs/heads/${showBranch}` : '') +
     (showOtherTags.length > 0 ? `\ntopic:  ${showOtherTags.join(', ')}` : '')
   : '';
-const legalVariant = focused.startsWith('legal:')
-  ? (focused.slice(6) as LegalWindowVariant)
-  : undefined;
-const legalTitles: Record<LegalWindowVariant, string> = {
-  'disclaimer': 'DISCLAIMER',
-  'privacy-policy': 'PRIVACY POLICY',
-  'contact': 'CONTACT',
-};
+const legalVariant = legalVariantOf(focused);
 
 // The profile icons render at 36/58 CSS px, so they reuse the same WebP
 // variants as posts rather than the 664px
@@ -297,24 +289,11 @@ const termFitW = termFitWidth(posts);
     {
       legalVariant && (
         <Window
-          id={`legal:${legalVariant}`}
-          title={windowTitle(`legal:${legalVariant}`, posts)}
+          id={legalWinId(legalVariant)}
+          title={windowTitle(legalWinId(legalVariant), posts)}
           active
         >
-          <div class="retro-terminal-legal-window">
-            <h1 class="retro-terminal-legal-title">
-              {legalTitles[legalVariant]}
-            </h1>
-            <div class="retro-terminal-legal-content">
-              {
-                legalVariant === 'contact' ? (
-                  <ContactContent />
-                ) : (
-                  <LegalContent variant={legalVariant} />
-                )
-              }
-            </div>
-          </div>
+          <LegalWindowContent variant={legalVariant} />
           <div class="retro-terminal-status" slot="status">
             <span>
               <b>{legalVariant}</b>

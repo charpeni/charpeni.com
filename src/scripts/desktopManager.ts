@@ -28,7 +28,11 @@ import {
   GITHUB_ID,
   githubGeom,
   hidesAll,
+  LEGAL_TITLES,
   legalGeom,
+  legalVariantAt,
+  legalVariantOf,
+  legalWinId,
   notFoundGeom,
   PHONE_MEDIA_QUERY,
   projectGeom,
@@ -814,16 +818,12 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
    */
   function syncTitle() {
     const top = pageWindow();
+    const legal = top && legalVariantOf(top.id);
     let title =
       location.pathname === archive.path ? archive.title : HOME_TITLE;
     if (top?.id === 'not-found') title = '404 — Page Not Found';
-    else if (top?.id === 'legal:disclaimer') {
-      title = 'Disclaimer | Nicolas Charpentier';
-    } else if (top?.id === 'legal:privacy-policy') {
-      title = 'Privacy Policy | Nicolas Charpentier';
-    } else if (top?.id === 'legal:contact') {
-      title = 'Contact | Nicolas Charpentier';
-    } else if (top?.id === GITHUB_ID) {
+    else if (legal) title = `${LEGAL_TITLES[legal]} | Nicolas Charpentier`;
+    else if (top?.id === GITHUB_ID) {
       title = 'Contributions | Nicolas Charpentier';
     } else if (top?.id.startsWith('show:')) {
       const post = posts.find((p) => p.slug === top.id.slice(5));
@@ -1140,7 +1140,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
   function openLegal(variant: LegalWindowVariant) {
     void openPartialWindow(
-      `legal:${variant}`,
+      legalWinId(variant),
       `/partials/legal-${variant}`,
       `<div class="retro-terminal-status"><span><b>${variant}</b></span><span class="retro-terminal-status-hint">esc close · drag ◢ to resize</span></div>`,
     );
@@ -1469,10 +1469,11 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     // let a modified click open them the way the browser normally would.
     if (!isPlainClick(event) && target.closest('a[href]')) return;
 
-    const legalLink = target.closest<HTMLElement>('[data-open-legal]');
-    if (legalLink) {
+    const legalLink = target.closest<HTMLAnchorElement>('a[data-open-legal]');
+    const legal = legalLink && legalVariantAt(legalLink.pathname);
+    if (legal) {
       event.preventDefault();
-      openLegal(legalLink.dataset.openLegal as LegalWindowVariant);
+      openLegal(legal);
       return;
     }
 
@@ -1599,10 +1600,10 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       const href = anchor.getAttribute('href') ?? '';
       // Legal cross-links (e.g. the privacy body linking the disclaimer)
       // open the sibling window in place (LegalWindow.tsx parity).
-      const legal = href.match(/^\/(disclaimer|privacy-policy|contact)$/);
+      const legal = legalVariantAt(href);
       if (legal) {
         event.preventDefault();
-        openLegal(legal[1] as LegalWindowVariant);
+        openLegal(legal);
         return;
       }
       if (href === '/contributions') {
@@ -1755,8 +1756,9 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       else openShow(showMatch[1], location.hash);
       return;
     }
-    if (path === '/disclaimer' || path === '/privacy-policy') {
-      openLegal(path.slice(1) as 'disclaimer' | 'privacy-policy');
+    const legal = legalVariantAt(path);
+    if (legal) {
+      openLegal(legal);
       return;
     }
     if (path === '/contributions') {

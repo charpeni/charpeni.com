@@ -1,6 +1,9 @@
 ---
-/** Ported verbatim from components/LegalContent.tsx. */
-type Props = { variant: 'disclaimer' | 'privacy-policy' };
+import type { LegalWindowVariant } from '@/utils/retro';
+
+type Props = {
+  variant: Extract<LegalWindowVariant, 'disclaimer' | 'privacy-policy'>;
+};
 const { variant } = Astro.props;
 ---
 

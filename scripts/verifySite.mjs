@@ -1589,6 +1589,71 @@ section('back to a missing address', async ({ context }) => {
   await page2.close();
 });
 
+section('legal pages in the history', async ({ context }) => {
+  const { desk, open } = await openDesk(context);
+  /** Waits until the window at this address is in front, and shows its content.
+   * Or until the page reloads, which is what this looks for. */
+  const front = (path, id, content, title) =>
+    desk.waitForFunction(
+      ([pathname, windowId, selector, heading]) => {
+        if (!window.isFirstDocument) return true;
+        const win = document.querySelector('.retro-terminal-window--active');
+        const shown = win?.querySelector(selector);
+        return (
+          location.pathname === pathname &&
+          win?.dataset.retroWindowId === windowId &&
+          win.querySelector('h1, h2')?.textContent.trim().startsWith(heading) &&
+          shown?.checkVisibility() &&
+          shown.innerText.trim() !== ''
+        );
+      },
+      [path, id, content, title],
+      { timeout: 10_000 },
+    );
+  const wrong = [];
+  for (const [page, title] of [
+    ['disclaimer', 'DISCLAIMER'],
+    ['privacy-policy', 'PRIVACY POLICY'],
+    ['contact', 'CONTACT'],
+  ]) {
+    const id = `legal:${page}`;
+    const win = desk.locator(`[data-retro-window-id="${id}"]`);
+    const archive = () => front('/', 'term', '[data-log-index]', '');
+    const legal = async () => {
+      await front(`/${page}`, id, '.retro-terminal-legal-content', title);
+      const stays = await desk.evaluate(() => window.isFirstDocument);
+      if (!stays) throw new Error('the page reloaded');
+    };
+    let step = 'open';
+    try {
+      await open('/', 1440, 900);
+      await desk.evaluate(() => (window.isFirstDocument = true));
+      await desk.click(`.retro-terminal-footer a[href="/${page}"]`);
+      await legal();
+      step = 'Forward with its window still open';
+      await desk.goBack();
+      await archive();
+      if ((await win.count()) !== 1) throw new Error('Back closed its window');
+      await desk.goForward();
+      await legal();
+      step = 'Forward after its window was closed';
+      await desk.goBack();
+      await archive();
+      await win.locator('.retro-terminal-close').click();
+      await win.waitFor({ state: 'detached', timeout: 10_000 });
+      await desk.goForward();
+      await legal();
+    } catch (error) {
+      wrong.push(`${page}, ${step}: ${error.message.split('\n')[0]}`);
+    }
+  }
+  check(
+    'Forward to a legal page brings its window back without a reload',
+    wrong.length === 0,
+    wrong.join('; '),
+  );
+});
+
 // --- Tag pages list their own posts in the terminal, like in reader mode ---
 section('tag pages', async ({ browser }) => {
   const tagContext = await browser.newContext({
