@@ -111,7 +111,7 @@ function absolutizeFrontmatter(frontmatter: string, siteUrl: string): string {
   // fields to limit blast radius. If more fields ever need rewriting, list them
   // here.
   return frontmatter.replaceAll(
-    /^((?:image|ogImage):\s*)(['"])(\/[^'"]+)\2/gm,
+    /^((?:image|ogImage):\s*)(['"])(\/(?!\/)[^'"]+)\2/gm,
     (_match, prefix: string, quote: string, value: string) =>
       `${prefix}${quote}${siteUrl}${value}${quote}`,
   );

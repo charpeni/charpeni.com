@@ -43,6 +43,11 @@ test('links in code stay as they are, and links after it are found', () => {
   }
 });
 
+test('an image from another host stays in the frontmatter', () => {
+  const source = "---\nimage: '//cdn/a.png'\n---\n";
+  assert.equal(absolutize(source), source);
+});
+
 test('JSX attributes with a static URL become absolute', () => {
   assert.equal(
     absolutize('<a href=\'/a\' data-src="/b"><img src={`/c`} /></a>'),
