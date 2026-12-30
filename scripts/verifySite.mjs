@@ -2823,6 +2823,7 @@ section('lockfile figure', async ({ context }) => {
 section('animated images', async ({ context: { request } }) => {
   const animatedImages = new Set();
   const lostAnimations = [];
+  const tooLarge = [];
   for (const slug of slugs) {
     const source = readFileSync(
       new URL(`../posts/${slug}.mdx`, import.meta.url),
@@ -2836,6 +2837,9 @@ section('animated images', async ({ context: { request } }) => {
       const file = readFileSync(new URL(`../public${image}`, import.meta.url));
       if (!(await isAnimatedImage(file))) continue;
       animatedImages.add(image);
+      if (file.length > 3_000_000) {
+        tooLarge.push(`${image}: ${(file.length / 1e6).toFixed(1)} MB`);
+      }
       for (const path of [`/blog/${slug}`, `/blog/${slug}/content`]) {
         const html = await (await request.get(`${BASE}${path}`)).text();
         const tags = (html.match(/<img[^>]*>/g) ?? []).filter(
@@ -2861,6 +2865,12 @@ section('animated images', async ({ context: { request } }) => {
     'animated images in posts stay animated',
     animatedImages.size > 0 && lostAnimations.length === 0,
     [`${animatedImages.size} animated`, ...lostAnimations].join('; '),
+  );
+  // They have no smaller copies: every reader downloads the whole file.
+  check(
+    'animated images in posts are smaller than 3 MB',
+    tooLarge.length === 0,
+    tooLarge.join('; '),
   );
 });
 
