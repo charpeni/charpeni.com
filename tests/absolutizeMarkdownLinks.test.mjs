@@ -43,6 +43,11 @@ test('links in code stay as they are, and links after it are found', () => {
   }
 });
 
+test('an image from another host stays in the frontmatter', () => {
+  const source = "---\nimage: '//cdn/a.png'\n---\n";
+  assert.equal(absolutize(source), source);
+});
+
 test('JSX attributes with a static URL become absolute', () => {
   assert.equal(
     absolutize('<a href=\'/a\' data-src="/b"><img src={`/c`} /></a>'),
@@ -50,9 +55,10 @@ test('JSX attributes with a static URL become absolute', () => {
   );
 });
 
-test('the banner in the frontmatter becomes absolute', () => {
+test('the images in the frontmatter become absolute', () => {
   const source = `---
 image: '/a.png'
+ogImage: "/b.png"
 summary: 'Not a <Link> component'
 ---
 
@@ -60,6 +66,7 @@ summary: 'Not a <Link> component'
 `;
   const expected = `---
 image: '${SITE}/a.png'
+ogImage: "${SITE}/b.png"
 summary: 'Not a <Link> component'
 ---
 
