@@ -321,7 +321,6 @@
   }
 }
 
-
 .retro-terminal-titlebar {
   height: 24px;
   display: flex;
@@ -408,7 +407,6 @@
 .retro-terminal-profile-toggle {
   display: none;
 }
-
 
 @media (prefers-reduced-motion: reduce) {
   .retro-terminal-profile {
@@ -1758,7 +1756,6 @@
   animation: retro-terminal-skeleton 1.25s ease-in-out infinite;
 }
 
-
 /* callouts as stamped paper notes */
 .retro-terminal-prose .callout {
   position: relative;
@@ -2374,8 +2371,7 @@
   /* The post window's footer duplicates the header's refs line and lists
      keyboard-only shortcuts — dead weight on touch. Drop it and give the
      article the room. */
-  .retro-terminal-window[data-retro-window-id^='show:']
-    .retro-terminal-status {
+  .retro-terminal-window[data-retro-window-id^='show:'] .retro-terminal-status {
     display: none;
   }
   /* Legal/404 windows keep their one-line status but lose the esc/drag
@@ -2447,7 +2443,10 @@
     top: 50%;
     bottom: auto;
     /* Two on the left and three on the right, as wide together. */
-    grid-template-columns: repeat(6, minmax(0, 1fr)) 146px repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr)) 146px repeat(
+        6,
+        minmax(0, 1fr)
+      );
     transform: translateY(-50%);
   }
   .retro-terminal-project-icon {

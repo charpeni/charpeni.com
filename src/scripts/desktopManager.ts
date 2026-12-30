@@ -17,6 +17,14 @@
  * - Every post/legal window URL is a real prerendered page; pushState fires on
  *   focus CHANGES only; in-flight dedup; pointercancel-safe drags.
  */
+
+import {
+  applyPackageManager,
+  choosePackageManager,
+  showCommand,
+} from '@/scripts/packageManagerPicker';
+import { savePlace } from '@/scripts/readingPlace';
+import { idFromHash, parsePostLink } from '@/utils/postLinks';
 import {
   AGENT_INTRO_SEEN_KEY,
   branchOf,
@@ -45,26 +53,12 @@ import {
   WINDOW_EDGE_MARGIN,
   windowTitle,
 } from '@/utils/retro';
-import {
-  applyPackageManager,
-  choosePackageManager,
-  showCommand,
-} from '@/scripts/packageManagerPicker';
-import { savePlace } from '@/scripts/readingPlace';
-import { idFromHash, parsePostLink } from '@/utils/postLinks';
 
 import type { LatestPrs } from '@/pages/api/latestPrs';
 import type { TermPost } from '@/utils/postMeta';
 import type { LegalWindowVariant, TermInsets, WinGeom } from '@/utils/retro';
 
-type Kind =
-  | 'term'
-  | 'show'
-  | 'legal'
-  | 'prs'
-  | 'gh'
-  | 'project'
-  | 'not-found';
+type Kind = 'term' | 'show' | 'legal' | 'prs' | 'gh' | 'project' | 'not-found';
 
 type GeometryMotion = {
   animations: Animation[];
@@ -222,7 +216,10 @@ function isPlainClick(event: MouseEvent): boolean {
 function isCovered(el: Element): boolean {
   // Focus scrolls to an element that is out of view, so look there instead.
   let scroller = el.parentElement;
-  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) {
+  while (
+    scroller &&
+    !/auto|scroll/.test(getComputedStyle(scroller).overflowY)
+  ) {
     scroller = scroller.parentElement;
   }
   const view = scroller?.getBoundingClientRect();
@@ -540,15 +537,12 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   }
 
   function animateGeometryFade(win: Win) {
-    startGeometryMotion(
-      win,
-      [
-        win.el.animate([{ opacity: 0.85 }, { opacity: 1 }], {
-          duration: 160,
-          easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
-        }),
-      ],
-    );
+    startGeometryMotion(win, [
+      win.el.animate([{ opacity: 0.85 }, { opacity: 1 }], {
+        duration: 160,
+        easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
+      }),
+    ]);
   }
 
   function animateGeometryChange(
@@ -663,10 +657,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
         'retro-terminal-window--minimized',
         win.minimized,
       );
-      win.el.classList.toggle(
-        'retro-terminal-window--maximized',
-        maximized,
-      );
+      win.el.classList.toggle('retro-terminal-window--maximized', maximized);
       win.el.setAttribute('aria-hidden', win.minimized ? 'true' : 'false');
       win.el.setAttribute(
         'aria-roledescription',
@@ -703,7 +694,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     desktopEl.classList.toggle(
       'retro-terminal-desktop--empty',
       !state.windows.some((w) => !w.minimized),
-    );    // Mobile CSS hides the reader-mode pill while a post window is the
+    ); // Mobile CSS hides the reader-mode pill while a post window is the
     // displayed (focused) window — see .retro-terminal-desktop--show-active
     // in retro.css.
     const focusedWin = state.focusedId ? winById(state.focusedId) : null;
@@ -732,9 +723,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
 
     finishGeometryMotion(win);
     const shouldAnimate = options?.animate !== false;
-    const reduceMotion = matchMedia(
-      '(prefers-reduced-motion: reduce)',
-    ).matches;
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (!shouldAnimate || reduceMotion) {
       if (win.restoreGeom) {
@@ -766,12 +755,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       win.geom = maximizedGeom();
       render();
       persistMaximized(true);
-      animateGeometryChange(
-        win,
-        from,
-        win.el.getBoundingClientRect(),
-        true,
-      );
+      animateGeometryChange(win, from, win.el.getBoundingClientRect(), true);
     }
   }
 
@@ -816,8 +800,7 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
   function syncTitle() {
     const top = pageWindow();
     const legal = top && legalVariantOf(top.id);
-    let title =
-      location.pathname === archive.path ? archive.title : HOME_TITLE;
+    let title = location.pathname === archive.path ? archive.title : HOME_TITLE;
     if (top?.id === 'not-found') title = '404 — Page Not Found';
     else if (legal) title = `${LEGAL_TITLES[legal]} | Nicolas Charpentier`;
     else if (top?.id === GITHUB_ID) {
@@ -869,7 +852,8 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     const launcher = desktopEl.querySelector<HTMLElement>(
       '.retro-terminal-launcher',
     );
-    const readerBtn = desktopEl.querySelector<HTMLElement>('[data-reader-mode]');
+    const readerBtn =
+      desktopEl.querySelector<HTMLElement>('[data-reader-mode]');
     (launcher ?? readerBtn)?.focus({ preventScroll: true });
   }
 
@@ -1430,12 +1414,16 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
     ) {
       finishGeometryMotion(win);
       const origin = { ...win.geom };
-      trackDrag(event, (dx, dy) => {
-        const position = clampMove(origin, dx, dy, vw(), vh());
-        Object.assign(win.geom, position);
-        Object.assign(win.chosenGeom, position);
-        applyGeom(win);
-      }, render);
+      trackDrag(
+        event,
+        (dx, dy) => {
+          const position = clampMove(origin, dx, dy, vw(), vh());
+          Object.assign(win.geom, position);
+          Object.assign(win.chosenGeom, position);
+          applyGeom(win);
+        },
+        render,
+      );
     } else if (
       target.closest('.retro-terminal-resize') &&
       !isPhone() &&
@@ -1444,11 +1432,18 @@ function init(desktopEl: HTMLElement, shellEl: HTMLElement) {
       finishGeometryMotion(win);
       const origin = { ...win.geom };
       event.preventDefault();
-      trackDrag(event, (dx, dy) => {
-        Object.assign(win.geom, clampResize(origin, dx, dy, vw(), vh(), win.id));
-        win.chosenGeom = { ...win.geom };
-        applyGeom(win);
-      }, render);
+      trackDrag(
+        event,
+        (dx, dy) => {
+          Object.assign(
+            win.geom,
+            clampResize(origin, dx, dy, vw(), vh(), win.id),
+          );
+          win.chosenGeom = { ...win.geom };
+          applyGeom(win);
+        },
+        render,
+      );
     }
   });
 
@@ -1846,7 +1841,8 @@ function playAgentIntro(desktopEl: HTMLElement) {
   const content = term?.querySelector<HTMLElement>('.retro-terminal-content');
   if (!term || !agent || !step || !tool || !cmd || !meta || !content) return;
 
-  const DOTS = '<span class="retro-terminal-agent-dots" aria-hidden="true"></span>';
+  const DOTS =
+    '<span class="retro-terminal-agent-dots" aria-hidden="true"></span>';
   const DONE_STEP = step.textContent ?? 'Archive mapped to commit log';
   const DONE_CMD = cmd.innerHTML.trim();
 

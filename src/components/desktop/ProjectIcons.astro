@@ -39,81 +39,79 @@ const monthly: Record<string, number> = npmDownloads.monthly;
 ---
 
 <nav class="retro-terminal-projects" aria-label="Projects">
-  {
-    projects.map(({ id, url, tagline, icon, newUntil }) => (
-      <a
-        class="retro-terminal-project-icon"
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        title={tagline}
-        data-open-project={id}
-      >
-        <PixelIcon art={icon} />
-        <span class="retro-terminal-project-label">{id}</span>
-        {newUntil && Date.now() < Date.parse(newUntil) && (
-          <span class="retro-terminal-project-new" data-new-until={newUntil}>
-            new
-          </span>
-        )}
-      </a>
-    ))
-  }
+  {projects.map(({ id, url, tagline, icon, newUntil }) => (
+    <a
+      class="retro-terminal-project-icon"
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={tagline}
+      data-open-project={id}
+    >
+      <PixelIcon art={icon} />
+      <span class="retro-terminal-project-label">{id}</span>
+      {newUntil && Date.now() < Date.parse(newUntil) && (
+        <span class="retro-terminal-project-new" data-new-until={newUntil}>
+          new
+        </span>
+      )}
+    </a>
+  ))}
 </nav>
 
-{
-  projects.map((project) => (
-    <template data-project-window={project.id}>
-      <div class="retro-terminal-legal-window retro-terminal-project">
-        <div class="retro-terminal-project-head">
-          <PixelIcon art={project.icon} />
-          <div>
-            <h1>{project.id}</h1>
-            <p>{project.tagline}</p>
-          </div>
+{projects.map((project) => (
+  <template data-project-window={project.id}>
+    <div class="retro-terminal-legal-window retro-terminal-project">
+      <div class="retro-terminal-project-head">
+        <PixelIcon art={project.icon} />
+        <div>
+          <h1>{project.id}</h1>
+          <p>{project.tagline}</p>
         </div>
-        <dl>
-          {project.facts.map(([label, value]) => (
-            <div>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-          {project.npm?.showDownloads && (
-            <div>
-              <dt>npm</dt>
-              <dd>
-                {compact.format(monthly[project.npm.name])} downloads a month (
-                {month})
-              </dd>
-            </div>
-          )}
-        </dl>
-        {project.body && <p>{project.body}</p>}
-        {project.npm && <PackageCommand npm={project.npm} />}
-        {project.plugins && <PluginCommand plugins={project.plugins} />}
-        <p class="retro-terminal-project-links">
-          {[...project.links, ...packageLinks(project.npm)].map(({ label, url }) => (
+      </div>
+      <dl>
+        {project.facts.map(([label, value]) => (
+          <div>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+        {project.npm?.showDownloads && (
+          <div>
+            <dt>npm</dt>
+            <dd>
+              {compact.format(monthly[project.npm.name])} downloads a month (
+              {month})
+            </dd>
+          </div>
+        )}
+      </dl>
+      {project.body && <p>{project.body}</p>}
+      {project.npm && <PackageCommand npm={project.npm} />}
+      {project.plugins && <PluginCommand plugins={project.plugins} />}
+      <p class="retro-terminal-project-links">
+        {[...project.links, ...packageLinks(project.npm)].map(
+          ({ label, url }) => (
             <a href={url} target="_blank" rel="noopener noreferrer">
               {label} ↗
             </a>
-          ))}
-        </p>
-        {project.posts && (
-          <>
-            <h2>In the archive</h2>
-            <ul>
-              {posts
-                .filter(({ slug }) => project.posts?.includes(slug))
-                .map(({ slug, title }) => (
-                  <li>
-                    <a href={`/blog/${slug}`}>{title}</a>
-                  </li>
-                ))}
-            </ul>
-          </>
+          ),
         )}
-      </div>
-    </template>
-  ))
-}
+      </p>
+      {project.posts && (
+        <>
+          <h2>In the archive</h2>
+          <ul>
+            {posts
+              .filter(({ slug }) => project.posts?.includes(slug))
+              .map(({ slug, title }) => (
+                <li>
+                  <a href={`/blog/${slug}`}>{title}</a>
+                </li>
+              ))}
+          </ul>
+        </>
+      )}
+    </div>
+  </template>
+))}

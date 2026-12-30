@@ -15,23 +15,21 @@ const command = (id: string) => `bb plugin install ${id}`;
   data-command-picker
 >
   <legend class="sr-only">Plugin</legend>
-  {
-    plugins.map(({ id, name, text }, index) => (
-      <label>
-        <input
-          class="sr-only"
-          type="radio"
-          name="bb-plugin"
-          value={id}
-          checked={index === 0}
-          data-command={command(id)}
-        />
-        <span>
-          <b>{name}</b> {text}
-        </span>
-      </label>
-    ))
-  }
+  {plugins.map(({ id, name, text }, index) => (
+    <label>
+      <input
+        class="sr-only"
+        type="radio"
+        name="bb-plugin"
+        value={id}
+        checked={index === 0}
+        data-command={command(id)}
+      />
+      <span>
+        <b>{name}</b> {text}
+      </span>
+    </label>
+  ))}
   <div class="code-block">
     <pre aria-live="polite"><code data-package-command>{command(plugins[0].id)}</code></pre>
     <button

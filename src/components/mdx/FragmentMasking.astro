@@ -20,8 +20,12 @@ const levels = [
         <input class="sr-only" type="checkbox" role="switch" name="mask" />
         <span class="fm-switch" aria-hidden="true"></span>
         Fragment masking
-        <span aria-hidden="true" class="fm-off">Off</span>
-        <span aria-hidden="true" class="fm-on">On</span>
+        <span aria-hidden="true" class="fm-off">
+          Off
+        </span>
+        <span aria-hidden="true" class="fm-on">
+          On
+        </span>
       </label>
       <button type="reset">↺ Reset</button>
       <div class="fm-rule">
@@ -34,7 +38,10 @@ const levels = [
       <strong>Server response</strong>
       <div>
         {fields.map(([name, value]) => (
-          <span data-field={name}>{name}<span class="fm-response-value">: "{value}"</span></span>
+          <span data-field={name}>
+            {name}
+            <span class="fm-response-value">: "{value}"</span>
+          </span>
         ))}
       </div>
     </div>
@@ -49,11 +56,15 @@ const levels = [
           <div class="fm-selection">
             {fragment ? (
               <div>
-                <span class="fm-keyword">fragment</span> <b>{fragment}</b> <span class="fm-type">on User {'{'}</span>
+                <span class="fm-keyword">fragment</span> <b>{fragment}</b>{' '}
+                <span class="fm-type">on User {'{'}</span>
               </div>
             ) : (
               <>
-                <div><span class="fm-keyword">query</span> <b>{reader}</b><span class="fm-type">($id: ID!) {'{'}</span></div>
+                <div>
+                  <span class="fm-keyword">query</span> <b>{reader}</b>
+                  <span class="fm-type">($id: ID!) {'{'}</span>
+                </div>
                 <div class="fm-indent">user(id: $id) {'{'}</div>
               </>
             )}
@@ -65,7 +76,9 @@ const levels = [
             )}
             <div class:list={{ 'fm-branch': spread }}>
               {spread ? (
-                <div class="fm-indent fm-spread"><b>...{spread}</b></div>
+                <div class="fm-indent fm-spread">
+                  <b>...{spread}</b>
+                </div>
               ) : (
                 <div class="fm-indent">
                   <span class="fm-photo">avatarUrl</span>
@@ -84,8 +97,11 @@ const levels = [
                 <li
                   data-field={name}
                   class:list={{
-                    'fm-via': !fragment || (reader === 'UserCard' && name === 'initials'),
-                    'fm-link-field': reader === 'UserCard' && name === 'avatarUrl',
+                    'fm-via':
+                      !fragment ||
+                      (reader === 'UserCard' && name === 'initials'),
+                    'fm-link-field':
+                      reader === 'UserCard' && name === 'avatarUrl',
                   }}
                 >
                   <span class="fm-key">{name}</span>
@@ -104,30 +120,55 @@ const levels = [
         <legend>Change the fragments</legend>
         <label>
           <input type="checkbox" name="initials" />
-          <span>Use <b>initials</b> in UserAvatarUser</span>
+          <span>
+            Use <b>initials</b> in UserAvatarUser
+          </span>
         </label>
         <label>
           <input type="checkbox" name="select" />
-          <span>Add <b>avatarUrl</b> to UserCardUser</span>
+          <span>
+            Add <b>avatarUrl</b> to UserCardUser
+          </span>
         </label>
       </fieldset>
       <div class="fm-preview">
         <img width="52" height="52" src={picture} alt="" />
-        <span class="fm-initials" aria-hidden="true">{user.initials}</span>
+        <span class="fm-initials" aria-hidden="true">
+          {user.initials}
+        </span>
         <div>
           <strong>{user.name}</strong>
-          <a class="fm-readable" href={picture} target="_blank" rel="noopener noreferrer">
+          <a
+            class="fm-readable"
+            href={picture}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             View photo <span aria-hidden="true">↗</span>
           </a>
-          <span class="fm-missing">View photo<span class="sr-only"> unavailable</span></span>
+          <span class="fm-missing">
+            View photo<span class="sr-only"> unavailable</span>
+          </span>
         </div>
       </div>
     </div>
   </form>
   <figcaption aria-live="polite" aria-atomic="true">
-    <span class="fm-borrowed">Only UserAvatar asks for avatarUrl. The card and the query can read it through the fragment spreads.</span>
-    <span class="fm-hidden">The server still sends avatarUrl. Only UserAvatar can read it, so the photo works but the link doesn’t.</span>
-    <span class="fm-dropped">Neither list includes avatarUrl. The server leaves it out, even with masking off.</span>
-    <span class="fm-owned">UserCard has avatarUrl on its own list. The link works even when UserAvatar only asks for initials.</span>
+    <span class="fm-borrowed">
+      Only UserAvatar asks for avatarUrl. The card and the query can read it
+      through the fragment spreads.
+    </span>
+    <span class="fm-hidden">
+      The server still sends avatarUrl. Only UserAvatar can read it, so the
+      photo works but the link doesn’t.
+    </span>
+    <span class="fm-dropped">
+      Neither list includes avatarUrl. The server leaves it out, even with
+      masking off.
+    </span>
+    <span class="fm-owned">
+      UserCard has avatarUrl on its own list. The link works even when
+      UserAvatar only asks for initials.
+    </span>
   </figcaption>
 </figure>

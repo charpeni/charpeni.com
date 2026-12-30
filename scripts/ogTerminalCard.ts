@@ -16,10 +16,10 @@
  * runners, so outlining keeps every card byte-identical on any machine.
  */
 
-import { create as createFont } from 'fontkit';
-
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+
+import { create as createFont } from 'fontkit';
 
 import type { Font } from 'fontkit';
 
@@ -92,10 +92,7 @@ export function textToPaths(
 }
 
 /** Advance width of one character — uniform, since the face is monospaced. */
-export function charWidth(
-  font: Font,
-  fontSize: number,
-): number {
+export function charWidth(font: Font, fontSize: number): number {
   const run = font.layout('0');
   return (run.positions[0].xAdvance * fontSize) / font.unitsPerEm;
 }
@@ -217,16 +214,12 @@ export function buildCard(options: CardOptions): string {
           })
         : '';
       const valueX = contentX + charWidth(mono, metaSize) * label.length;
-      const valueSvg = textToPaths(
-        line.accent ? monoBold : mono,
-        line.value,
-        {
-          x: valueX,
-          y,
-          fontSize: metaSize,
-          fill: line.accent ? COLORS.amber : COLORS.mutedDeep,
-        },
-      );
+      const valueSvg = textToPaths(line.accent ? monoBold : mono, line.value, {
+        x: valueX,
+        y,
+        fontSize: metaSize,
+        fill: line.accent ? COLORS.amber : COLORS.mutedDeep,
+      });
       return labelSvg + valueSvg;
     })
     .join('');

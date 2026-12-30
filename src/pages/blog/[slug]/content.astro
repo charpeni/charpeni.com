@@ -38,29 +38,30 @@ const metaAfter =
 <div data-window-content>
   <div class="retro-terminal-show-scroll">
     <div class="retro-terminal-show-header">
-      <div class="retro-terminal-show-meta">{metaBefore}<a
-          href="mailto:blog@nicolascharpentier.com"
-          >blog@nicolascharpentier.com</a
-        >{metaAfter}</div>
+      <div class="retro-terminal-show-meta">
+        {metaBefore}
+        <a href="mailto:blog@nicolascharpentier.com">
+          blog@nicolascharpentier.com
+        </a>
+        {metaAfter}
+      </div>
       <PostActions slug={post.id} />
     </div>
     <h1 class="retro-terminal-show-title">{post.data.title}</h1>
-    {
-      post.data.image ? (
-        <div class="retro-terminal-banner" aria-hidden="true">
-          <img
-            class="retro-terminal-banner-img absolute inset-0 w-full h-full object-cover"
-            src={post.data.image}
-            srcset={getResponsiveImage(post.data.image)?.srcset}
-            sizes="(max-width: 950px) 100vw, 900px"
-            alt=""
-            aria-hidden="true"
-            loading="eager"
-            decoding="async"
-          />
-        </div>
-      ) : null
-    }
+    {post.data.image ? (
+      <div class="retro-terminal-banner" aria-hidden="true">
+        <img
+          class="retro-terminal-banner-img absolute inset-0 w-full h-full object-cover"
+          src={post.data.image}
+          srcset={getResponsiveImage(post.data.image)?.srcset}
+          sizes="(max-width: 950px) 100vw, 900px"
+          alt=""
+          aria-hidden="true"
+          loading="eager"
+          decoding="async"
+        />
+      </div>
+    ) : null}
     <SeriesStack post={post} />
     <div class="prose retro-terminal-prose max-w-none w-full">
       <Content components={mdxComponents} />

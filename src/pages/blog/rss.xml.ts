@@ -2,8 +2,8 @@ import { getCollection } from 'astro:content';
 
 import { getImageMeta, SITE_URL, sortByPublishedAt } from '@/utils/postMeta';
 
-import type { APIRoute } from 'astro';
 import type { Post } from '@/utils/postMeta';
+import type { APIRoute } from 'astro';
 
 /**
  * Prerendered port of scripts/generateRssFeed.mts — identical XML shape

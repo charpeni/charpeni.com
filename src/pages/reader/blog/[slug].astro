@@ -39,8 +39,16 @@ const discussion = `https://github.com/charpeni/charpeni.com/discussions/categor
   <script is:inline slot="head">
     if (history.state?.readingPlace) {
       // It only goes to the place until the reader does something.
-      for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'click'])
-        addEventListener(type, () => (window.__hasMovedOn = true), { once: true });
+      for (const type of [
+        'wheel',
+        'touchstart',
+        'pointerdown',
+        'keydown',
+        'click',
+      ])
+        addEventListener(type, () => (window.__hasMovedOn = true), {
+          once: true,
+        });
       // Right after the load event, Chrome and Safari scroll to where the
       // previous page was, the top. This stops them. It is part of the history
       // entry, so it is only on for that moment, when no other entry can get it.
@@ -55,56 +63,63 @@ const discussion = `https://github.com/charpeni/charpeni.com/discussions/categor
     <div class="meta">
       <time datetime={publishedAt}>{formatDay(publishedAt, 'numeric')}</time>
       <span>{readingTime.replace(' read', '')}</span>
-      {part > 0 && <a href="#series">Part {part} of {parts.length}</a>}
-      {
-        sections.length > 2 && (
-          <details>
-            <summary>Contents</summary>
-            <ol>
-              {sections.map(({ slug, text }) => (
-                <li>
-                  <a href={`#${slug}`}>{text}</a>
-                </li>
-              ))}
-            </ol>
-          </details>
-        )
-      }
+      {part > 0 && (
+        <a href="#series">
+          Part {part} of {parts.length}
+        </a>
+      )}
+      {sections.length > 2 && (
+        <details>
+          <summary>Contents</summary>
+          <ol>
+            {sections.map(({ slug, text }) => (
+              <li>
+                <a href={`#${slug}`}>{text}</a>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
     <div class="prose">
       <Content components={mdxComponents} />
     </div>
   </article>
   <footer>
-    {
-      part > 0 && (
-        <nav id="series" aria-label="Series">
-          <h2>{series}</h2>
-          <ol>
-            {parts.map(({ id, data }) =>
-              id === post.id ? (
-                <li aria-current="page">{data.title}</li>
-              ) : (
-                <li>
-                  <a href={`/blog/${id}`}>{data.title}</a>
-                </li>
-              ),
-            )}
-          </ol>
-        </nav>
-      )
-    }
-    <p class="links">{tags.map((tag) => <a href={`/tags/${tag}`}>{tag}</a>)}</p>
+    {part > 0 && (
+      <nav id="series" aria-label="Series">
+        <h2>{series}</h2>
+        <ol>
+          {parts.map(({ id, data }) =>
+            id === post.id ? (
+              <li aria-current="page">{data.title}</li>
+            ) : (
+              <li>
+                <a href={`/blog/${id}`}>{data.title}</a>
+              </li>
+            ),
+          )}
+        </ol>
+      </nav>
+    )}
+    <p class="links">
+      {tags.map((tag) => (
+        <a href={`/tags/${tag}`}>{tag}</a>
+      ))}
+    </p>
     <p class="links">
       <a href={`/blog/${post.id}.md`}>Markdown</a>
       <a
         href={`https://github.com/charpeni/charpeni.com/edit/main/posts/${post.id}.mdx`}
-        >Edit</a
       >
+        Edit
+      </a>
     </p>
     <details class="comments">
       <summary>Comments</summary>
-      <p><a href={discussion}>Read them on GitHub</a></p>
+      <p>
+        <a href={discussion}>Read them on GitHub</a>
+      </p>
       <div data-giscus-term={title}></div>
     </details>
   </footer>

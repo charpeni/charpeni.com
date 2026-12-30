@@ -18,45 +18,42 @@ const count = (n: number) => `${n} PR${n === 1 ? '' : 's'}`;
 >
   <h1>Contributions</h1>
   <p>
-    {prs} pull requests across {totals.repos} public repositories over {
-      totals.years
-    } years — every authored PR counts, ranked by repository stars within each year.
-    Refreshed {generatedAt}.
+    {prs} pull requests across {totals.repos} public repositories over{' '}
+    {totals.years} years — every authored PR counts, ranked by repository stars
+    within each year. Refreshed {generatedAt}.
   </p>
-  {
-    years.map((year) => {
-      const { top, rest } = ghSplitRepos(year);
-      const list = (repos: typeof top) => (
-        <ul class="repos">
-          {repos.map(({ repo, stars, prs }) => (
-            <li>
-              <a href={ghPullsUrl(repo)}>{repo}</a>
-              <small>
-                ★ {formatStars(stars)} · {count(prs)}
-              </small>
-            </li>
-          ))}
-        </ul>
-      );
-      return (
-        <section>
-          <h2>{year.year}</h2>
-          <p>
+  {years.map((year) => {
+    const { top, rest } = ghSplitRepos(year);
+    const list = (repos: typeof top) => (
+      <ul class="repos">
+        {repos.map(({ repo, stars, prs }) => (
+          <li>
+            <a href={ghPullsUrl(repo)}>{repo}</a>
             <small>
-              {count(year.prs)} · {year.commits} commits · {year.reviews} reviews
-              <br />
-              {year.domains.map((d) => `${d.domain} ×${d.prs}`).join(' · ')}
+              ★ {formatStars(stars)} · {count(prs)}
             </small>
-          </p>
-          {list(top)}
-          {rest.length > 0 && (
-            <details>
-              <summary>+{rest.length} more repositories</summary>
-              {list(rest)}
-            </details>
-          )}
-        </section>
-      );
-    })
-  }
+          </li>
+        ))}
+      </ul>
+    );
+    return (
+      <section>
+        <h2>{year.year}</h2>
+        <p>
+          <small>
+            {count(year.prs)} · {year.commits} commits · {year.reviews} reviews
+            <br />
+            {year.domains.map((d) => `${d.domain} ×${d.prs}`).join(' · ')}
+          </small>
+        </p>
+        {list(top)}
+        {rest.length > 0 && (
+          <details>
+            <summary>+{rest.length} more repositories</summary>
+            {list(rest)}
+          </details>
+        )}
+      </section>
+    );
+  })}
 </ReaderLayout>

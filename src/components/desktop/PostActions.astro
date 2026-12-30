@@ -8,11 +8,15 @@ const { slug } = Astro.props;
 ---
 
 <div class="retro-terminal-show-actions">
-  <button type="button" data-copy-markdown={slug}>Copy</button>
+  <button type="button" data-copy-markdown={slug}>
+    Copy
+  </button>
   <button
     aria-label="Switch to reader mode"
     form="reader-mode"
     name="mode"
-    value="reader">Reader</button
+    value="reader"
   >
+    Reader
+  </button>
 </div>

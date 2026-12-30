@@ -20,13 +20,13 @@
  * Then commit src/data/mermaid/. Stale SVGs are deleted.
  */
 
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import { chromium } from 'playwright';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
-import { chromium } from 'playwright';
-
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 
 import { MERMAID_DIR, mermaidDiagramId } from '../src/lib/mermaidDiagrams.ts';
 
@@ -50,9 +50,9 @@ for (const file of (await readdir(POSTS_DIR)).filter((f) =>
   });
 }
 
-const fixel = (await readFile(
-  path.join(ROOT, 'public', 'fonts', 'FixelText-Regular.woff2'),
-)).toString('base64');
+const fixel = (
+  await readFile(path.join(ROOT, 'public', 'fonts', 'FixelText-Regular.woff2'))
+).toString('base64');
 const mermaidBundle = path.join(
   ROOT,
   'node_modules',

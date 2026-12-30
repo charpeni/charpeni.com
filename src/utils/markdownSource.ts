@@ -15,9 +15,7 @@ const RAW_POSTS = import.meta.glob('/posts/*.mdx', {
  * rewritten to absolute — byte-compatible with what the Next.js runtime
  * route pages/api/blog/[slug].ts served, but computed once at build time.
  */
-export async function getAbsolutizedSource(
-  post: Post,
-): Promise<string> {
+export async function getAbsolutizedSource(post: Post): Promise<string> {
   const loader = RAW_POSTS[`/posts/${post.id}.mdx`];
   if (!loader) {
     throw new Error(`Post ${post.id} has no source file`);

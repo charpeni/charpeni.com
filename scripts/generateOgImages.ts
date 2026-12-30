@@ -16,11 +16,11 @@
  * Then commit the regenerated PNG(s).
  */
 
-import readingTime from 'reading-time';
-import sharp from 'sharp';
-
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+
+import readingTime from 'reading-time';
+import sharp from 'sharp';
 
 import { isBranchTag, shortHash } from '../src/utils/graph.ts';
 import { buildCard } from './ogTerminalCard.ts';
@@ -111,10 +111,16 @@ async function generateForPost(
 
   const metaLines: CardLine[] = [
     { label: 'commit ', value: hash, accent: true },
-    { label: 'Author: ', value: 'Nicolas Charpentier <blog@nicolascharpentier.com>' },
+    {
+      label: 'Author: ',
+      value: 'Nicolas Charpentier <blog@nicolascharpentier.com>',
+    },
   ];
   if (data.publishedAt) {
-    metaLines.push({ label: 'Date:   ', value: formatLongDate(data.publishedAt) });
+    metaLines.push({
+      label: 'Date:   ',
+      value: formatLongDate(data.publishedAt),
+    });
   }
   metaLines.push({ label: 'Size:   ', value: stats.text });
 

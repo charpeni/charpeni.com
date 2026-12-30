@@ -38,6 +38,10 @@ const breadcrumbLd = {
 };
 ---
 
-<BaseLayout title={title} description={description} structuredData={[breadcrumbLd]}>
+<BaseLayout
+  title={title}
+  description={description}
+  structuredData={[breadcrumbLd]}
+>
   <DesktopShell posts={termPosts} focused="term" tag={tag} />
 </BaseLayout>

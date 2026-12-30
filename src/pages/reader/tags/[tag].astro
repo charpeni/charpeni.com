@@ -24,6 +24,8 @@ const count = `${posts.length} ${posts.length === 1 ? 'post' : 'posts'}`;
   description={`${count} tagged ${tag}.`}
 >
   <h1>{tag}</h1>
-  <p>{count}. <a href="/">All posts</a></p>
+  <p>
+    {count}. <a href="/">All posts</a>
+  </p>
   <PostList posts={posts} />
 </ReaderLayout>

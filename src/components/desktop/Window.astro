@@ -18,12 +18,7 @@ type Props = {
   style?: string;
 };
 
-const {
-  id,
-  title,
-  active = false,
-  style,
-} = Astro.props;
+const { id, title, active = false, style } = Astro.props;
 // Window ids contain ':' (show:slug, legal:variant); sanitise for the title
 // element id so it's a clean IDREF.
 const titleId = `wintitle-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
@@ -32,8 +27,8 @@ const titleId = `wintitle-${id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 const windowAttrs = active
   ? { role: 'main' as const }
   : {
-      'role': 'region' as const,
-      'tabindex': '0' as const,
+      role: 'region' as const,
+      tabindex: '0' as const,
       'aria-roledescription': 'Window',
       'aria-labelledby': titleId,
     };
@@ -60,12 +55,16 @@ const windowAttrs = active
       <span class="retro-terminal-dot"></span>
       <span class="retro-terminal-dot"></span>
     </span>
-    <span class="retro-terminal-title-text" id={titleId}>{title}</span>
-    <button class="retro-terminal-close" aria-label={`Close ${title}`}
-      >×</button
-    >
+    <span class="retro-terminal-title-text" id={titleId}>
+      {title}
+    </span>
+    <button class="retro-terminal-close" aria-label={`Close ${title}`}>
+      ×
+    </button>
   </div>
   <slot />
   <slot name="status" />
-  <div class="retro-terminal-resize" aria-hidden="true">◢</div>
+  <div class="retro-terminal-resize" aria-hidden="true">
+    ◢
+  </div>
 </div>

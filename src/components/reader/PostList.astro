@@ -21,20 +21,18 @@ function inReadingOrder(group: Post[]): Post[] {
 }
 ---
 
-{
-  [...byYear].map(([year, group]) => (
-    <section>
-      <h2>{year}</h2>
-      <ul class="posts">
-        {inReadingOrder(group).map((post) => (
-          <li>
-            <a href={`/blog/${post.id}`}>{post.data.title}</a>
-            <time datetime={post.data.publishedAt}>
-              {formatDay(post.data.publishedAt)}
-            </time>
-          </li>
-        ))}
-      </ul>
-    </section>
-  ))
-}
+{[...byYear].map(([year, group]) => (
+  <section>
+    <h2>{year}</h2>
+    <ul class="posts">
+      {inReadingOrder(group).map((post) => (
+        <li>
+          <a href={`/blog/${post.id}`}>{post.data.title}</a>
+          <time datetime={post.data.publishedAt}>
+            {formatDay(post.data.publishedAt)}
+          </time>
+        </li>
+      ))}
+    </ul>
+  </section>
+))}

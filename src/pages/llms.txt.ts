@@ -2,8 +2,8 @@ import { getCollection } from 'astro:content';
 
 import { SITE_URL, sortByPublishedAt } from '@/utils/postMeta';
 
-import type { APIRoute } from 'astro';
 import type { Post } from '@/utils/postMeta';
+import type { APIRoute } from 'astro';
 
 /**
  * Prerendered port of scripts/generateLlmsTxt.mts. In the Next.js build this

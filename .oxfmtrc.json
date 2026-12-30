@@ -12,18 +12,5 @@
       "type-import",
       "unknown"
     ]
-  },
-  "ignorePatterns": [
-    "dist",
-    ".astro",
-    ".vercel",
-    "prototype",
-    "pages",
-    "components",
-    "utils",
-    "scripts",
-    "styles",
-    "next-env.d.ts",
-    "pnpm-lock.yaml"
-  ]
+  }
 }

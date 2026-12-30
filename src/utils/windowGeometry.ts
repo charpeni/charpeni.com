@@ -90,10 +90,7 @@ export function termVerticalGeom(
 ): Pick<WinGeom, 'y' | 'h'> {
   const room = vh - insets.top - insets.bottom;
   const floor = Math.min(TERM_MIN_H, vh - insets.top - WINDOW_EDGE_MARGIN);
-  const h = clampWindowHeight(
-    vh,
-    Math.min(Math.max(room, floor), TERM_MAX_H),
-  );
+  const h = clampWindowHeight(vh, Math.min(Math.max(room, floor), TERM_MAX_H));
   const y = Math.max(insets.top, Math.round((vh - h) / 2));
   const lowest = vh - h - WINDOW_EDGE_MARGIN;
   return { y: Math.max(WINDOW_EDGE_MARGIN, Math.min(y, lowest)), h };

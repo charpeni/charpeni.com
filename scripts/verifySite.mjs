@@ -22,7 +22,10 @@ import { isAnimatedImage } from '../src/lib/isAnimatedImage.ts';
 const {
   values: { shard },
   positionals: [BASE = 'http://localhost:4321', ...only],
-} = parseArgs({ allowPositionals: true, options: { shard: { type: 'string' } } });
+} = parseArgs({
+  allowPositionals: true,
+  options: { shard: { type: 'string' } },
+});
 // Derived, not hardcoded — every new post used to silently break the three
 // exact-count checks below.
 const POST_COUNT = readdirSync(new URL('../posts', import.meta.url)).filter(
@@ -191,9 +194,7 @@ section('desktop home', async ({ context }) => {
   check(
     'window manager ready; term window adopted with px geometry',
     await page.evaluate(() => {
-      const term = document.querySelector(
-        '[data-retro-window-id="term"]',
-      );
+      const term = document.querySelector('[data-retro-window-id="term"]');
       return (
         term !== null &&
         !term.classList.contains('retro-terminal-window--ssr') &&
@@ -240,30 +241,33 @@ section('desktop home', async ({ context }) => {
     .boundingBox();
   await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
   await page.mouse.down();
-  await page.mouse.move(bar.x + bar.width / 2 + 80, bar.y + bar.height / 2 + 50, {
+  await page.mouse.move(
+    bar.x + bar.width / 2 + 80,
+    bar.y + bar.height / 2 + 50,
+    {
       steps: 4,
-  });
+    },
+  );
   await page.mouse.up();
   check(
     'term window drags via adopted-node style writes',
-    await page.evaluate(
-      ({ x, y }) => {
+    await page.evaluate(({ x, y }) => {
       const el = document.querySelector('[data-retro-window-id="term"]');
       return (
         parseInt(el.style.left) === x + 80 &&
         parseInt(el.style.top) === y + 50 &&
         el.__adopted === 'yes'
       );
-      },
-      before,
-    ),
+    }, before),
   );
 
   // A modified click on an archive row is the browser's: it opens the post in
   // a new tab and neither selects the row nor opens a window in place.
   {
     const cursorBefore = await page.evaluate(
-      () => document.querySelector('.retro-terminal-row--selected')?.dataset.logIndex,
+      () =>
+        document.querySelector('.retro-terminal-row--selected')?.dataset
+          .logIndex,
     );
     const [tab] = await Promise.all([
       context.waitForEvent('page', { timeout: 5000 }).catch(() => null),
@@ -271,7 +275,10 @@ section('desktop home', async ({ context }) => {
         modifiers: ['ControlOrMeta'],
       }),
     ]);
-    const slug = await page.getAttribute('[data-log-index="3"]', 'data-log-slug');
+    const slug = await page.getAttribute(
+      '[data-log-index="3"]',
+      'data-log-slug',
+    );
     check(
       'Ctrl/Cmd+click on an archive row opens the post in a new tab',
       tab !== null &&
@@ -344,8 +351,7 @@ section('desktop home', async ({ context }) => {
       const show = document.querySelector('[data-retro-window-id^="show:"]');
       return (
         Number(show.style.zIndex) > Number(term.style.zIndex) &&
-        term.compareDocumentPosition(show) &
-          Node.DOCUMENT_POSITION_FOLLOWING
+        term.compareDocumentPosition(show) & Node.DOCUMENT_POSITION_FOLLOWING
       );
     }),
   );
@@ -537,7 +543,8 @@ section('tap', async ({ browser }) => {
   await row.click();
   const afterClick = await openPosts();
   const selected = await tablet.evaluate(
-    () => document.querySelector('.retro-terminal-row--selected').dataset.logIndex,
+    () =>
+      document.querySelector('.retro-terminal-row--selected').dataset.logIndex,
   );
   await row.tap();
   const afterTap = await openPosts();
@@ -606,7 +613,10 @@ section('double tap', async ({ browser }) => {
       point,
       () =>
         tablet
-          .waitForSelector('[data-cover]', { state: 'attached', timeout: 5_000 })
+          .waitForSelector('[data-cover]', {
+            state: 'attached',
+            timeout: 5_000,
+          })
           .catch(() => {}),
       held,
     );
@@ -679,7 +689,13 @@ section('roles of a post', async ({ browser, context }) => {
   let isTabStop = false;
   /** Pages whose HTML doesn't have one main content, with a heading. */
   const withoutMain = [];
-  for (const path of ['/', '/tags/react', '/contributions', '/contact', '/nope']) {
+  for (const path of [
+    '/',
+    '/tags/react',
+    '/contributions',
+    '/contact',
+    '/nope',
+  ]) {
     const html = await (await page.request.get(`${BASE}${path}`)).text();
     const isMain = await page.evaluate((source) => {
       const doc = new DOMParser().parseFromString(source, 'text/html');
@@ -725,7 +741,9 @@ section('roles of a post', async ({ browser, context }) => {
           !ignored && ['main', 'dialog'].includes(role?.value),
       )
       .map(({ role, properties }) =>
-        properties?.some(({ name, value }) => name === 'focusable' && value.value)
+        properties?.some(
+          ({ name, value }) => name === 'focusable' && value.value,
+        )
           ? `${role.value}, focusable`
           : role.value,
       )
@@ -805,7 +823,8 @@ section('without JavaScript', async ({ browser }) => {
         if (visible < 200) found.add('the active window has no text');
         return [...found];
       });
-      if (covers.length > 0) covered.push(`${path} at ${width}px, scrolled ${scroll}px: ${covers}`);
+      if (covers.length > 0)
+        covered.push(`${path} at ${width}px, scrolled ${scroll}px: ${covers}`);
     }
     await plainContext.close();
   }
@@ -880,7 +899,9 @@ section('project icons', async ({ context }) => {
   commands.push(await install('bundlewatch'), await install('bilan'));
   await desk.locator('.retro-terminal-window--active :checked').focus();
   await desk.keyboard.press('Escape');
-  const closes = await desk.locator('[data-retro-window-id="project:bilan"]').count();
+  const closes = await desk
+    .locator('[data-retro-window-id="project:bilan"]')
+    .count();
   await desk.reload();
   await desk.waitForFunction(() => window.__osReady === true);
   commands.push(await install('react-native-url-polyfill'));
@@ -1038,7 +1059,11 @@ section('links behind windows', async ({ context }) => {
       await desk.keyboard.press('Shift+Tab');
       const link = await desk.evaluate(() => {
         const el = document.activeElement;
-        if (!el.matches('.retro-terminal-desktop > :not(.retro-terminal-window) a')) {
+        if (
+          !el.matches(
+            '.retro-terminal-desktop > :not(.retro-terminal-window) a',
+          )
+        ) {
           return el === document.body ? 'end' : '';
         }
         const isVisible = [...el.getClientRects()].some(
@@ -1200,8 +1225,9 @@ section('maximized', async ({ context }) => {
               : ''),
         )
         .join(),
-      stored: JSON.parse(localStorage.getItem('retro-terminal-state:v1') ?? '{}')
-        .maximized,
+      stored: JSON.parse(
+        localStorage.getItem('retro-terminal-state:v1') ?? '{}',
+      ).maximized,
     }));
   // Minimizes the archive, which empties the desktop.
   await tab.keyboard.press('Escape');
@@ -1395,9 +1421,12 @@ section('Enter', async ({ context }) => {
 section('deep link', async ({ context }) => {
   const page2 = await context.newPage();
   page2.setDefaultTimeout(90_000);
-  await page2.goto(`${BASE}/blog/be-careful-with-javascript-default-parameters`, {
+  await page2.goto(
+    `${BASE}/blog/be-careful-with-javascript-default-parameters`,
+    {
       waitUntil: 'networkidle',
-  });
+    },
+  );
   await page2.waitForFunction(() => window.__osReady === true);
   check(
     'deep link: show window server-rendered, active, with twoslash content',
@@ -1439,7 +1468,8 @@ section('deep link', async ({ context }) => {
     await page2.evaluate(
       () =>
         document.activeElement?.closest('[data-retro-window-id]')?.dataset
-          .retroWindowId === 'show:be-careful-with-javascript-default-parameters',
+          .retroWindowId ===
+        'show:be-careful-with-javascript-default-parameters',
     ),
   );
   // The manager keeps the tab title in sync with the focused window. On load
@@ -1473,7 +1503,9 @@ section('deep link', async ({ context }) => {
       await page2.evaluate(() => location.pathname),
       await page2.title(),
     ];
-    await page2.evaluate(() => document.querySelector('[data-open-prs]').click());
+    await page2.evaluate(() =>
+      document.querySelector('[data-open-prs]').click(),
+    );
     await page2.waitForSelector(
       '.retro-terminal-window--active[data-retro-window-id="latest-prs"]',
     );
@@ -1667,7 +1699,9 @@ section('tag pages', async ({ browser }) => {
     await tagPage.waitForFunction(() => window.__osReady === true);
   };
   const rows = () =>
-    tagPage.$$eval('[data-log-index]', (links) => links.map(({ href }) => href));
+    tagPage.$$eval('[data-log-index]', (links) =>
+      links.map(({ href }) => href),
+    );
   const selected = () =>
     tagPage.getAttribute('.retro-terminal-row--selected', 'data-log-index');
 
@@ -1866,7 +1900,9 @@ section('heading links', async ({ context }) => {
   await openSource();
   await tab.evaluate(
     ([href, to]) =>
-      document.querySelector(`.prose a[href="${href}"]`).setAttribute('href', to),
+      document
+        .querySelector(`.prose a[href="${href}"]`)
+        .setAttribute('href', to),
     [`${post}#yarn-berry`, `${sandpackPost}#better-solutions`],
   );
   await tab.click(`.prose a[href^="${sandpackPost}"]`);
@@ -2139,9 +2175,7 @@ section('reader mode', async ({ browser }) => {
   await reader.waitForTimeout(300);
   check(
     'reader mode: Contents goes to the section',
-    await reader
-      .locator(`[id="${id}"]`)
-      .evaluate((el) => {
+    await reader.locator(`[id="${id}"]`).evaluate((el) => {
       const { top } = el.getBoundingClientRect();
       return scrollY > 0 && top >= 0 && top < innerHeight;
     }),
@@ -2171,9 +2205,7 @@ section('reader mode', async ({ browser }) => {
 
   // Blocks without a language have no highlighting, but the same button. The
   // widest one is an error message.
-  await reader.goto(
-    `${BASE}/blog/wrapping-gatsbys-link-with-typescript`,
-  );
+  await reader.goto(`${BASE}/blog/wrapping-gatsbys-link-with-typescript`);
   await reader.setViewportSize({ width: 320, height: 800 });
   const post = await reader.evaluate(() => ({
     blocks: document.querySelectorAll('.prose pre').length,
@@ -2378,7 +2410,8 @@ section('back after a switch', async ({ browser }) => {
 // Runs in the page.
 const scrollState = () => [Math.round(scrollY), history.scrollRestoration];
 section('place in reader mode', async ({ browser }) => {
-  const slug = 'protecting-against-compromised-packages-with-minimum-release-age';
+  const slug =
+    'protecting-against-compromised-packages-with-minimum-release-age';
   const distances = {};
   const tabStops = {};
   let keepsHash;
@@ -2602,8 +2635,7 @@ section('cancelled switch to reader mode', async ({ browser }) => {
     await cancelled.click('[data-reader-mode]');
     await cancelled.waitForTimeout(300);
     const isCancelled = await cancelled.evaluate(
-      () =>
-        !document.querySelector('footer.site') && location.hash === '#npm',
+      () => !document.querySelector('footer.site') && location.hash === '#npm',
     );
     if (next === 'a later visit') {
       await cancelled.goto(`${BASE}${longPost}?from=bookmark`);
@@ -2690,7 +2722,9 @@ for (const colorScheme of ['light', 'dark']) {
     check(
       `reader mode: text is readable on its background, in ${colorScheme} mode`,
       contrastIssues.length === 0,
-      [`${contrastIssues.length} issues`, ...contrastIssues.slice(0, 5)].join('\n        '),
+      [`${contrastIssues.length} issues`, ...contrastIssues.slice(0, 5)].join(
+        '\n        ',
+      ),
     );
   });
 }
@@ -2702,7 +2736,10 @@ section('diagrams', async ({ browser, context }) => {
   });
   await readerContext.addCookies([READER_COOKIE]);
   const colors = {};
-  for (const [mode, from] of Object.entries({ terminal: context, reader: readerContext })) {
+  for (const [mode, from] of Object.entries({
+    terminal: context,
+    reader: readerContext,
+  })) {
     const diagram = await from.newPage();
     await diagram.goto(
       `${BASE}/blog/graphite-the-end-of-mammoth-pull-requests-my-experience`,
@@ -2841,7 +2878,8 @@ section('animated images', async ({ context: { request } }) => {
         const tags = (html.match(/<img[^>]*>/g) ?? []).filter(
           (tag) => tag.match(/ src="([^"?]*)/)?.[1] === image,
         );
-        if (tags.length === 0) lostAnimations.push(`${image} is not on ${path}`);
+        if (tags.length === 0)
+          lostAnimations.push(`${image} is not on ${path}`);
         const offered = tags.flatMap((tag) =>
           (tag.match(/ srcset="([^"]*)"/)?.[1] ?? '')
             .split(',')
@@ -2902,7 +2940,9 @@ section('printing', async ({ context }) => {
             '.retro-terminal-window--active :is(pre, .retro-terminal-show-scroll)',
           ),
         ]
-          .filter((el) => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1)
+          .filter(
+            (el) => el.checkVisibility() && el.scrollWidth > el.clientWidth + 1,
+          )
           .map((el) => el.className),
         // A label above its box ends up on the page before it.
         labels: [
@@ -2938,7 +2978,9 @@ section('phone editors', async ({ browser }) => {
     });
     const phone = await phoneContext.newPage();
     await phone.goto(`${BASE}/blog/dont-blindly-use-usetransition-everywhere`);
-    const editors = phone.locator('.sandpackContainer:not(.sandpackContainer *)');
+    const editors = phone.locator(
+      '.sandpackContainer:not(.sandpackContainer *)',
+    );
     for (const [index, editor] of (await editors.all()).entries()) {
       await editor.scrollIntoViewIfNeeded();
       const frame = editor.locator('.sp-preview iframe');
@@ -2991,7 +3033,9 @@ section('phone footer', async ({ browser }) => {
         return {
           top: Math.round(box.top),
           width: Math.round(box.width),
-          space: Math.round((box.width - text.getBoundingClientRect().width) / 2),
+          space: Math.round(
+            (box.width - text.getBoundingClientRect().width) / 2,
+          ),
         };
       }),
     );
@@ -3078,7 +3122,9 @@ section('phone reader button', async ({ browser, context }) => {
       await phone.waitForFunction(() => window.__osReady === true);
       await phone.click(`[data-log-index][href="/blog/${slug}"]`);
     }
-    const button = phone.locator('.retro-terminal-show-actions [value="reader"]');
+    const button = phone.locator(
+      '.retro-terminal-show-actions [value="reader"]',
+    );
     await button.waitFor();
     const { x, width, height } = await button.boundingBox();
     const floating = await phone.locator('.retro-terminal-exit').isVisible();
@@ -3094,13 +3140,17 @@ section('phone reader button', async ({ browser, context }) => {
       // With an address that is longer than the screen is wide.
       await phoneContext.clearCookies();
       await phone.goto(`${BASE}/blog/testing-typescript-types-part-2`);
-      cutOff = await phone.$$eval('.retro-terminal-prose :is(p, li)', (blocks) =>
+      cutOff = await phone.$$eval(
+        '.retro-terminal-prose :is(p, li)',
+        (blocks) =>
           blocks
             .filter((block) => {
               // The box of a block ends at the screen, its text may not.
               const text = document.createRange();
               text.selectNodeContents(block);
-            return [...text.getClientRects()].some(({ right }) => right > innerWidth);
+              return [...text.getClientRects()].some(
+                ({ right }) => right > innerWidth,
+              );
             })
             .map((block) => block.textContent.trim().slice(0, 60)),
       );
@@ -3109,7 +3159,9 @@ section('phone reader button', async ({ browser, context }) => {
   }
   const wide = await context.newPage();
   await wide.goto(`${BASE}/blog/${slug}`);
-  const onDesktop = await wide.locator('.retro-terminal-show-actions').isVisible();
+  const onDesktop = await wide
+    .locator('.retro-terminal-show-actions')
+    .isVisible();
   await wide.close();
   check(
     'a post on a phone has one button to reader mode, with and without JavaScript',
@@ -3157,7 +3209,9 @@ section('spaces before links', async ({ context: { request } }) => {
         headers: { cookie },
       });
       const html = await response.text();
-      for (const [match] of html.matchAll(/[\p{L}\p{N}.,:!?]+<a\b[^>]*>[^\s<][^<]*/gu)) {
+      for (const [match] of html.matchAll(
+        /[\p{L}\p{N}.,:!?]+<a\b[^>]*>[^\s<][^<]*/gu,
+      )) {
         glued.push(`${path}: ${match.replace(/<[^>]*>/, '|')}`);
       }
     }
@@ -3199,10 +3253,12 @@ section('HTTP', async ({ context }) => {
     check(
       'llms.txt links every post as Markdown: canonical page and .md source',
       posts > 0 &&
-        count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s.]+\): canonical URL$/gm) ===
-          posts &&
-        count(/^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s]+\.md\): Markdown URL$/gm) ===
-          posts,
+        count(
+          /^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s.]+\): canonical URL$/gm,
+        ) === posts &&
+        count(
+          /^- \[.+\]\(https?:[^)\s]+\/blog\/[^)\s]+\.md\): Markdown URL$/gm,
+        ) === posts,
     );
   }
   // The sitemap dates a page as the page itself does. Never with the time of the
@@ -3268,7 +3324,8 @@ section('HTTP', async ({ context }) => {
   check(
     'llms.txt tells agents when and how to use the site, before its sections',
     ['When to use this site', 'How to fetch', 'Citing', 'License'].every(
-      (topic) => new RegExp(`^- \\*\\*${topic}\\*\\*: \\S`, 'm').test(llmsGuidance),
+      (topic) =>
+        new RegExp(`^- \\*\\*${topic}\\*\\*: \\S`, 'm').test(llmsGuidance),
     ),
   );
   const indexMd = await page.request.get(`${BASE}/index.md`);
@@ -3285,19 +3342,23 @@ section('HTTP', async ({ context }) => {
     `${indexMdSlugs.length} of ${POST_COUNT}`,
   );
   const contact = await page.request.get(`${BASE}/contact`);
-  const contactPage = await page.evaluate((html) => {
+  const contactPage = await page.evaluate(
+    (html) => {
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const main = doc.querySelector('[role="main"]');
       return {
         textLength: main?.textContent.replaceAll(/\s+/g, ' ').trim().length,
-      email: main?.querySelector('a[href="mailto:blog@nicolascharpentier.com"]')
-        ?.textContent,
+        email: main?.querySelector(
+          'a[href="mailto:blog@nicolascharpentier.com"]',
+        )?.textContent,
         types: Array.from(
           doc.querySelectorAll('script[type="application/ld+json"]'),
           (script) => JSON.parse(script.textContent)['@type'],
         ),
       };
-  }, await contact.text());
+    },
+    await contact.text(),
+  );
   check(
     '/contact is served with its text, its email link and ContactPage JSON-LD',
     contact.status() === 200 &&
@@ -3336,7 +3397,8 @@ section('HTTP', async ({ context }) => {
       variesByCookie: variesBy('cookie'),
       cacheControl: header('cache-control'),
       cookie: header('set-cookie').split(';')[0],
-      redirect: header('location') && new URL(header('location'), response.url()).href,
+      redirect:
+        header('location') && new URL(header('location'), response.url()).href,
       // The site's headers, from public/_headers.
       secure: header('content-security-policy').includes("default-src 'self'"),
       etag: header('etag'),
@@ -3355,7 +3417,8 @@ section('HTTP', async ({ context }) => {
   const postMd = await negotiate(mdPost, 'text/markdown');
   check(
     'a post serves its .md file to a client that prefers Markdown',
-    postMd.negotiated === '200 text/markdown' && postMd.body === (await md.text()),
+    postMd.negotiated === '200 text/markdown' &&
+      postMd.body === (await md.text()),
     postMd.negotiated,
   );
   const postHtml = await negotiate(mdPost, browserAccept);
@@ -3407,7 +3470,12 @@ section('HTTP', async ({ context }) => {
     missingMd.negotiated,
   );
   const missingHtml = [];
-  for (const path of ['/nope', '/blog/nope', '/blog/nope.md', '/blog/nope/content']) {
+  for (const path of [
+    '/nope',
+    '/blog/nope',
+    '/blog/nope.md',
+    '/blog/nope/content',
+  ]) {
     const { negotiated, secure, body } = await negotiate(path, browserAccept);
     if (
       negotiated !== '404 text/html' ||
@@ -3505,7 +3573,10 @@ section('HTTP', async ({ context }) => {
       ['/blog/rss.xml', browserAccept, '200 application/xml', false],
     ]) {
       const got = await ask(path, accept);
-      if (got.result !== result || got.body.includes(READER_FOOTER) !== isReader) {
+      if (
+        got.result !== result ||
+        got.body.includes(READER_FOOTER) !== isReader
+      ) {
         wrong.push(`${path} (${accept}): ${got.result}`);
       }
     }
@@ -3616,13 +3687,11 @@ section('short viewport', async ({ context }) => {
       const scroller = win.querySelector('.retro-terminal-content');
       scroller.scrollTop = 1e6;
       const all = [...win.querySelectorAll('[data-log-index]')];
-      const visible = all.filter(
-        (row) => {
+      const visible = all.filter((row) => {
         const { y, height } = row.getBoundingClientRect();
         const clip = scroller.getBoundingClientRect();
         return y >= clip.top - 1 && y + height <= clip.bottom + 1;
-        },
-      );
+      });
       return {
         position: getComputedStyle(win).position,
         placedByScript: win.style.height !== '',
@@ -3682,8 +3751,7 @@ section('browser resize', async ({ context }) => {
     await tab.waitForTimeout(200);
     const result = await frames();
     const fits = Object.values(result).every(
-      ({ x, y, w, h }) =>
-        x >= 0 && y >= 0 && x + w <= width && y + h <= height,
+      ({ x, y, w, h }) => x >= 0 && y >= 0 && x + w <= width && y + h <= height,
     );
     return { fits, frames: result };
   };
@@ -3889,8 +3957,7 @@ section('wallpaper', async ({ browser }) => {
         canvas.checkVisibility({
           opacityProperty: true,
           visibilityProperty: true,
-        }) &&
-        data.some((value) => value > 0)
+        }) && data.some((value) => value > 0)
       );
     }),
   );
@@ -3919,7 +3986,10 @@ section('wallpaper', async ({ browser }) => {
         paints.every((grid, i) => grid !== paints[i - 1]),
     ),
     wallpaperRuns
-      .map(([name, { paints, fits }]) => `${name}: ${paints}${fits ? '' : ' (misfit)'}`)
+      .map(
+        ([name, { paints, fits }]) =>
+          `${name}: ${paints}${fits ? '' : ' (misfit)'}`,
+      )
       .join('; '),
   );
   // 600.4px rounds down to exactly 200 cells, which would miss the edge.
@@ -3999,7 +4069,7 @@ const LONGEST = [
   'phone editors',
   'desktop home',
 ];
-const rank = ({ name }) => (LONGEST.indexOf(name) + 1 || Infinity);
+const rank = ({ name }) => LONGEST.indexOf(name) + 1 || Infinity;
 const [index, count] = shard?.split('/').map(Number) ?? [1, 1];
 if (![index, count].every(Number.isInteger) || index < 1 || index > count) {
   throw new Error(`Bad --shard=${shard}`);
