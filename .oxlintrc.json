@@ -19,21 +19,9 @@
     "builtin": true,
     "node": true
   },
-  "ignorePatterns": [
-    "dist/**",
-    ".astro/**",
-    ".vercel/**",
-    "public/**",
-    "prototype/**",
-    "pages/**",
-    "components/**",
-    "utils/**",
-    "scripts/generateBlogMdx.mts",
-    "scripts/generateLlmsTxt.mts",
-    "scripts/generateRssFeed.mts",
-    "tailwind.config.js"
-  ],
+  "ignorePatterns": ["public/**"],
   "options": {
+    "denyWarnings": true,
     "reportUnusedDisableDirectives": "error"
   },
   "rules": {
