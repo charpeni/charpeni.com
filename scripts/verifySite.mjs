@@ -2450,10 +2450,34 @@ section('place in reader mode', async ({ browser }) => {
       const rect = blocks[index].getBoundingClientRect();
       return { index, progress: Math.min(1, (top - rect.top) / rect.height) };
     }, share);
-    await Promise.all([
-      tab.waitForEvent('load'),
-      tab.click('[data-reader-mode]'),
-    ]);
+    const seen = [];
+    tab.on('load', () => seen.push('load event'));
+    tab.on('response', (response) => {
+      if (response.request().isNavigationRequest()) {
+        seen.push(`HTTP ${response.status()}`);
+      }
+    });
+    tab.on('requestfailed', (request) => {
+      if (request.isNavigationRequest()) seen.push(request.failure().errorText);
+    });
+    await tab.click('[data-reader-mode]');
+    // Not just any load event: one of them came on CI without the reader page.
+    await tab
+      .waitForFunction(
+        () =>
+          document.readyState === 'complete' &&
+          document.querySelector('footer.site'),
+        null,
+        { timeout: 10_000 },
+      )
+      .catch(async (error) => {
+        const cookies = await placeContext.cookies(BASE);
+        const mode = cookies.find(({ name }) => name === READER_COOKIE.name);
+        seen.push(`cookie ${mode?.value}`);
+        throw new Error(`${state}: no reader page (${seen.join(', ')})`, {
+          cause: error,
+        });
+      });
     // The browser scrolls to its own idea of the place after the load event.
     await tab.waitForTimeout(800);
     if (path.includes('#')) keepsHash = tab.url() === `${BASE}${path}`;
@@ -2464,6 +2488,7 @@ section('place in reader mode', async ({ browser }) => {
       const { top, height } = block.getBoundingClientRect();
       return Math.round(top + height * at.progress);
     }, place);
+    distances[state] ??= `left the reader page (${seen.join(', ')})`;
     if (state === 'post' || state === 'post at a heading') {
       const from = await tab.evaluate(() => Math.round(scrollY));
       await tab.keyboard.press('Tab');
@@ -2476,7 +2501,7 @@ section('place in reader mode', async ({ browser }) => {
   check(
     'switching to reader mode keeps the place in a post',
     Object.values(distances).every(
-      (distance) => distance !== null && Math.abs(distance) <= 10,
+      (distance) => Number.isInteger(distance) && Math.abs(distance) <= 10,
     ) && keepsHash,
     `px from the same spot: ${JSON.stringify({ ...distances, keepsHash })}`,
   );
