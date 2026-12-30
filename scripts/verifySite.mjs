@@ -2417,15 +2417,29 @@ section('place in reader mode', async ({ browser }) => {
       const rect = blocks[index].getBoundingClientRect();
       return { index, progress: Math.min(1, (top - rect.top) / rect.height) };
     }, share);
-    await Promise.all([
-      tab.waitForEvent('load'),
-      tab.click('[data-reader-mode]'),
-    ]);
+    const loads = [];
+    tab.on('load', () => loads.push(tab.url()));
+    await tab.click('[data-reader-mode]');
+    // Not just any load event: one of them came on CI without the reader page.
+    await tab
+      .waitForFunction(
+        () =>
+          document.readyState === 'complete' &&
+          document.querySelector('footer.site'),
+        null,
+        { timeout: 10_000 },
+      )
+      .catch(async (error) => {
+        const cookie = await tab.evaluate(() => document.cookie);
+        throw new Error(
+          `${state}: no reader page, ${JSON.stringify({ loads, cookie })}`,
+          { cause: error },
+        );
+      });
     // The browser scrolls to its own idea of the place after the load event.
     await tab.waitForTimeout(800);
     if (path.includes('#')) keepsHash = tab.url() === `${BASE}${path}`;
     distances[state] = await tab.evaluate((at) => {
-      if (!document.querySelector('footer.site')) return null;
       if (!at) return Math.round(scrollY);
       const block = document.querySelectorAll('.prose > *')[at.index];
       const { top, height } = block.getBoundingClientRect();
@@ -2443,7 +2457,7 @@ section('place in reader mode', async ({ browser }) => {
   check(
     'switching to reader mode keeps the place in a post',
     Object.values(distances).every(
-      (distance) => distance !== null && Math.abs(distance) <= 10,
+      (distance) => Math.abs(distance) <= 10,
     ) && keepsHash,
     `px from the same spot: ${JSON.stringify({ ...distances, keepsHash })}`,
   );
