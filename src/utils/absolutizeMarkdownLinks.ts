@@ -106,11 +106,12 @@ function absolutizeBody(body: string, siteUrl: string): string {
 }
 
 function absolutizeFrontmatter(frontmatter: string, siteUrl: string): string {
-  // Match `image:` lines whose value is a root-relative path in single or
-  // double quotes. We deliberately avoid touching arbitrary string fields to
-  // limit blast radius. If more fields ever need rewriting, list them here.
+  // Match `image:` and `ogImage:` lines whose value is a root-relative path in
+  // single or double quotes. We deliberately avoid touching arbitrary string
+  // fields to limit blast radius. If more fields ever need rewriting, list them
+  // here.
   return frontmatter.replaceAll(
-    /^(image:\s*)(['"])(\/[^'"]+)\2/gm,
+    /^((?:image|ogImage):\s*)(['"])(\/[^'"]+)\2/gm,
     (_match, prefix: string, quote: string, value: string) =>
       `${prefix}${quote}${siteUrl}${value}${quote}`,
   );

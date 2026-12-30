@@ -50,9 +50,10 @@ test('JSX attributes with a static URL become absolute', () => {
   );
 });
 
-test('the banner in the frontmatter becomes absolute', () => {
+test('the images in the frontmatter become absolute', () => {
   const source = `---
 image: '/a.png'
+ogImage: "/b.png"
 summary: 'Not a <Link> component'
 ---
 
@@ -60,6 +61,7 @@ summary: 'Not a <Link> component'
 `;
   const expected = `---
 image: '${SITE}/a.png'
+ogImage: "${SITE}/b.png"
 summary: 'Not a <Link> component'
 ---
 

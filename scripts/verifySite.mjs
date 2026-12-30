@@ -2868,7 +2868,7 @@ section('animated images', async ({ context: { request } }) => {
   );
   // They have no smaller copies: every reader downloads the whole file.
   check(
-    'animated images in posts are smaller than 3 MB',
+    'animated images in posts are at most 3 MB',
     tooLarge.length === 0,
     tooLarge.join('; '),
   );
