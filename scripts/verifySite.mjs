@@ -2455,6 +2455,7 @@ section('place in reader mode', async ({ browser }) => {
       const { top, height } = block.getBoundingClientRect();
       return Math.round(top + height * at.progress);
     }, place);
+    distances[state] ??= `left the reader page (${seen.join(', ')})`;
     if (state === 'post' || state === 'post at a heading') {
       const from = await tab.evaluate(() => Math.round(scrollY));
       await tab.keyboard.press('Tab');
@@ -2467,7 +2468,7 @@ section('place in reader mode', async ({ browser }) => {
   check(
     'switching to reader mode keeps the place in a post',
     Object.values(distances).every(
-      (distance) => distance !== null && Math.abs(distance) <= 10,
+      (distance) => Number.isInteger(distance) && Math.abs(distance) <= 10,
     ) && keepsHash,
     `px from the same spot: ${JSON.stringify({ ...distances, keepsHash })}`,
   );
