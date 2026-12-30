@@ -3,8 +3,8 @@ import { getCollection, render } from 'astro:content';
 
 import DesktopShell from '@/components/desktop/DesktopShell.astro';
 import { mdxComponents } from '@/components/mdx';
-import SeriesStack from '@/components/SeriesStack.astro';
 import Comments from '@/components/reader/Comments.astro';
+import SeriesStack from '@/components/SeriesStack.astro';
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import {
   getBlurDataURL,
@@ -67,30 +67,28 @@ const structuredData = [
     <Fragment slot="article">
       <h1 class="retro-terminal-show-title">{post.data.title}</h1>
 
-      {
-        post.data.image ? (
-          <div
-            class="retro-terminal-banner"
+      {post.data.image ? (
+        <div
+          class="retro-terminal-banner"
+          aria-hidden="true"
+          style={
+            blurDataURL
+              ? `background-image:url(${blurDataURL});background-size:cover`
+              : undefined
+          }
+        >
+          <img
+            class="retro-terminal-banner-img absolute inset-0 w-full h-full object-cover"
+            src={post.data.image}
+            srcset={getResponsiveImage(post.data.image)?.srcset}
+            sizes="(max-width: 950px) 100vw, 900px"
+            alt=""
             aria-hidden="true"
-            style={
-              blurDataURL
-                ? `background-image:url(${blurDataURL});background-size:cover`
-                : undefined
-            }
-          >
-            <img
-              class="retro-terminal-banner-img absolute inset-0 w-full h-full object-cover"
-              src={post.data.image}
-              srcset={getResponsiveImage(post.data.image)?.srcset}
-              sizes="(max-width: 950px) 100vw, 900px"
-              alt=""
-              aria-hidden="true"
-              loading="eager"
-              decoding="async"
-            />
-          </div>
-        ) : null
-      }
+            loading="eager"
+            decoding="async"
+          />
+        </div>
+      ) : null}
 
       <SeriesStack post={post} />
 

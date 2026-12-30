@@ -12,10 +12,10 @@
  *   node scripts/generateOgDefault.ts
  */
 
-import sharp from 'sharp';
-
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+
+import sharp from 'sharp';
 
 import {
   buildCard,
@@ -75,9 +75,7 @@ const svg = buildCard({
   desktopExtras: await profileIcon(),
   // windowTitle parity with utils/retro.ts `windowTitle(TERM_ID)`.
   windowTitle: "ssh blog@charpeni.com 'archive agent'",
-  metaLines: [
-    { label: '$ ', value: 'whoami', accent: true },
-  ],
+  metaLines: [{ label: '$ ', value: 'whoami', accent: true }],
   headline: 'Nicolas Charpentier',
   footLines: [
     { value: 'Staff Software Engineer' },

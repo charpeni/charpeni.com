@@ -125,97 +125,103 @@ const { name = 'lockfile-vis' } = Astro.props;
         <span class="lv-tab-hint">what GitHub reads</span>
       </label>
       <label class="lv-tab">
-        <input class="lv-input sr-only" type="radio" name={name} value="bun-lock" />
+        <input
+          class="lv-input sr-only"
+          type="radio"
+          name={name}
+          value="bun-lock"
+        />
         <span class="lv-tab-file">bun.lock</span>
         <span class="lv-tab-hint">what Bun installs</span>
       </label>
     </fieldset>
     <p class="lv-summary lv-swap">
       <span class="lv-when-package">
-        GitHub sees <strong>{direct} of {packages.length}</strong> packages
-        · {alerts} alert
+        GitHub sees{' '}
+        <strong>
+          {direct} of {packages.length}
+        </strong>{' '}
+        packages · {alerts} alert
       </span>
       <span class="lv-when-lock">
-        Bun installs <strong>{packages.length}</strong> packages
-        · {vulnerable} vulnerable
+        Bun installs <strong>{packages.length}</strong> packages · {vulnerable}{' '}
+        vulnerable
       </span>
     </p>
   </div>
 
   <ul class="lv-tree" role="list">
-    {
-      rows.map((row) =>
-        row.kind === 'manifest' ? (
-          <li class="lv-row" data-kind="manifest">
-            <span class="lv-manifest">{row.path}</span>
-          </li>
-        ) : (
-          <li
-            class="lv-row"
-            data-kind={row.kind}
-            data-severity={row.dep.severity}
-            style={`--i: ${row.order}`}
-          >
-            <span class="lv-guide" aria-hidden="true">
-              {row.guide}
-            </span>
-            <span class="lv-pkg">
-              <span class="lv-name">{row.dep.name}</span>{' '}
-              {row.dep.catalog ? (
-                <span class="lv-ver lv-swap">
-                  <span class="lv-when-package lv-catalog">catalog:</span>
-                  <span class="lv-when-lock">{row.dep.version}</span>
-                </span>
-              ) : (
-                <span class="lv-ver">{row.dep.version}</span>
-              )}
-              {row.kind === 'transitive' && (
-                <span class="lv-redact" aria-hidden="true" />
-              )}
-            </span>
-            {row.kind === 'transitive' && (
-              <>
-                <span class="sr-only lv-sr-package">
-                  A dependency of {row.via}, not in package.json.
-                </span>
-                <span class="sr-only lv-sr-lock">
-                  , a dependency of {row.via}
-                </span>
-              </>
+    {rows.map((row) =>
+      row.kind === 'manifest' ? (
+        <li class="lv-row" data-kind="manifest">
+          <span class="lv-manifest">{row.path}</span>
+        </li>
+      ) : (
+        <li
+          class="lv-row"
+          data-kind={row.kind}
+          data-severity={row.dep.severity}
+          style={`--i: ${row.order}`}
+        >
+          <span class="lv-guide" aria-hidden="true">
+            {row.guide}
+          </span>
+          <span class="lv-pkg">
+            <span class="lv-name">{row.dep.name}</span>{' '}
+            {row.dep.catalog ? (
+              <span class="lv-ver lv-swap">
+                <span class="lv-when-package lv-catalog">catalog:</span>
+                <span class="lv-when-lock">{row.dep.version}</span>
+              </span>
+            ) : (
+              <span class="lv-ver">{row.dep.version}</span>
             )}
-            {row.dep.alerted ? (
-              <span class="lv-badges">
+            {row.kind === 'transitive' && (
+              <span class="lv-redact" aria-hidden="true" />
+            )}
+          </span>
+          {row.kind === 'transitive' && (
+            <>
+              <span class="sr-only lv-sr-package">
+                A dependency of {row.via}, not in package.json.
+              </span>
+              <span class="sr-only lv-sr-lock">
+                , a dependency of {row.via}
+              </span>
+            </>
+          )}
+          {row.dep.alerted ? (
+            <span class="lv-badges">
+              <span class="lv-sev">{row.dep.severity}</span>
+              <span class="lv-when-package lv-alert">
+                <span class="lv-arrow" aria-hidden="true">
+                  →
+                </span>
+                <span class="lv-dot" aria-hidden="true" />
+                alert
+              </span>
+            </span>
+          ) : row.dep.catalog ? (
+            <span class="lv-badges lv-swap">
+              <span class="lv-when-package lv-miss">
+                no version
+                <span class="lv-arrow" aria-hidden="true">
+                  →
+                </span>
+                no alert
+              </span>
+              <span class="lv-when-lock">
                 <span class="lv-sev">{row.dep.severity}</span>
-                <span class="lv-when-package lv-alert">
-                  <span class="lv-arrow" aria-hidden="true">
-                    →
-                  </span>
-                  <span class="lv-dot" aria-hidden="true" />
-                  alert
-                </span>
               </span>
-            ) : row.dep.catalog ? (
-              <span class="lv-badges lv-swap">
-                <span class="lv-when-package lv-miss">
-                  no version
-                  <span class="lv-arrow" aria-hidden="true">
-                    →
-                  </span>
-                  no alert
-                </span>
-                <span class="lv-when-lock">
-                  <span class="lv-sev">{row.dep.severity}</span>
-                </span>
-              </span>
-            ) : row.dep.severity ? (
-              <span class="lv-badges">
-                <span class="lv-when-lock lv-sev">{row.dep.severity}</span>
-              </span>
-            ) : null}
-          </li>
-        ),
-      )
-    }
+            </span>
+          ) : row.dep.severity ? (
+            <span class="lv-badges">
+              <span class="lv-when-lock lv-sev">{row.dep.severity}</span>
+            </span>
+          ) : null}
+        </li>
+      ),
+    )}
   </ul>
 
   <figcaption class="lv-caption lv-swap">

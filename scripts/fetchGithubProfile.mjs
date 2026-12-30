@@ -37,12 +37,18 @@ const DOMAIN_OVERRIDES = {
 };
 const DOMAIN_PATTERNS = [
   ['graphql', /graphql|apollo/],
-  ['testing', /jest|playwright|lighthouse|cspell|bundlewatch|testing|whatwg-url/],
+  [
+    'testing',
+    /jest|playwright|lighthouse|cspell|bundlewatch|testing|whatwg-url/,
+  ],
   [
     'typescript',
     /definitelytyped|type-fest|typescript|one-of|groupby-typename|expect-type/,
   ],
-  ['tooling', /pnpm|turborepo|oxc|oxlint|rsdoctor|vite|yarn|swc|metro|angular-cli|npmx|bun|deno|nodejs\/|flipper|simple-icons|ohmyzsh/],
+  [
+    'tooling',
+    /pnpm|turborepo|oxc|oxlint|rsdoctor|vite|yarn|swc|metro|angular-cli|npmx|bun|deno|nodejs\/|flipper|simple-icons|ohmyzsh/,
+  ],
   ['react', /react|expo\/|svelte|next\.js|recharts|mantine/],
 ];
 
@@ -158,7 +164,9 @@ async function fetchYearMeta(years) {
     const batch = years.slice(i, i + 4);
     const query = batch
       .map(
-        (y) => `y${y}: contributionsCollection(from: "${y}-01-01T00:00:00Z", to: "${y}-12-31T23:59:59Z") {
+        (
+          y,
+        ) => `y${y}: contributionsCollection(from: "${y}-01-01T00:00:00Z", to: "${y}-12-31T23:59:59Z") {
           totalCommitContributions
           totalPullRequestReviewContributions
           contributionCalendar { weeks { contributionDays { date contributionCount } } }

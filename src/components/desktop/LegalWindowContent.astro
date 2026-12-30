@@ -10,14 +10,14 @@ const { variant } = Astro.props;
 ---
 
 <div class="retro-terminal-legal-window">
-  <h1 class="retro-terminal-legal-title">{LEGAL_TITLES[variant].toUpperCase()}</h1>
+  <h1 class="retro-terminal-legal-title">
+    {LEGAL_TITLES[variant].toUpperCase()}
+  </h1>
   <div class="retro-terminal-legal-content">
-    {
-      variant === 'contact' ? (
-        <ContactContent />
-      ) : (
-        <LegalContent variant={variant} />
-      )
-    }
+    {variant === 'contact' ? (
+      <ContactContent />
+    ) : (
+      <LegalContent variant={variant} />
+    )}
   </div>
 </div>

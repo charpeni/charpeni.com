@@ -42,9 +42,8 @@ const laneX = (i: number) => GRAPH_MAIN_X + GRAPH_LANE_GAP * (i + 1);
 ---
 
 {/* Hidden, because small screens don't show the lines below. */}
-<Title class="sr-only"
-  >Nicolas Charpentier's blog posts{tag && ` tagged ${tag}`}</Title
->
+<Title class="sr-only">Nicolas Charpentier's blog posts{tag && ` tagged ${tag}`}
+</Title>
 <div class="retro-terminal-agent">
   <div class="retro-terminal-agent-user">
     <span class="retro-terminal-agent-mark">›</span>
@@ -63,140 +62,136 @@ const laneX = (i: number) => GRAPH_MAIN_X + GRAPH_LANE_GAP * (i + 1);
     </div>
   </div>
 </div>
-{
-  tag ? (
-    <div class="retro-terminal-prompt-meta retro-terminal-prompt-meta--tag">
-      <b>{posts.length}</b> of {total} commits tagged <b>{tag}</b> ·{' '}
-      <a href="/">all commits</a>
-    </div>
-  ) : (
-    <div class="retro-terminal-prompt-meta">
-      connected to charpeni.com · {posts.length} commits · {lanes.length}{' '}
-      branches · HEAD at {posts.length > 0 ? shortHash(posts[0].slug) : '—'}
-    </div>
-  )
-}
+{tag ? (
+  <div class="retro-terminal-prompt-meta retro-terminal-prompt-meta--tag">
+    <b>{posts.length}</b> of {total} commits tagged <b>{tag}</b> ·{' '}
+    <a href="/">all commits</a>
+  </div>
+) : (
+  <div class="retro-terminal-prompt-meta">
+    connected to charpeni.com · {posts.length} commits · {lanes.length} branches
+    · HEAD at {posts.length > 0 ? shortHash(posts[0].slug) : '—'}
+  </div>
+)}
 <div class="retro-terminal-content" tabindex="0">
   <div class="retro-terminal-log" data-log-tag={tag}>
-    {
-      posts.map((post, index) => {
-        const row = graph.rows[index];
-        const branch = branchOf(post);
-        return (
-          <a
-            href={`/blog/${post.slug}`}
-            class:list={[
-              'retro-terminal-row',
-              index === cursor && 'retro-terminal-row--selected',
-            ]}
-            aria-current={index === cursor ? 'true' : undefined}
-            data-log-index={index}
-            data-log-slug={post.slug}
+    {posts.map((post, index) => {
+      const row = graph.rows[index];
+      const branch = branchOf(post);
+      return (
+        <a
+          href={`/blog/${post.slug}`}
+          class:list={[
+            'retro-terminal-row',
+            index === cursor && 'retro-terminal-row--selected',
+          ]}
+          aria-current={index === cursor ? 'true' : undefined}
+          data-log-index={index}
+          data-log-slug={post.slug}
+        >
+          <svg
+            class="retro-terminal-graph"
+            width={width}
+            height={GRAPH_ROW_H}
+            viewBox={`0 0 ${width} ${GRAPH_ROW_H}`}
+            aria-hidden="true"
+            focusable="false"
           >
-            <svg
-              class="retro-terminal-graph"
-              width={width}
-              height={GRAPH_ROW_H}
-              viewBox={`0 0 ${width} ${GRAPH_ROW_H}`}
-              aria-hidden="true"
-              focusable="false"
-            >
-              {row?.mainTopLine && (
-                <line
-                  class="retro-terminal-graph-line"
-                  x1={GRAPH_MAIN_X}
-                  y1="0"
-                  x2={GRAPH_MAIN_X}
-                  y2={mid}
-                  stroke="#7a7160"
-                />
-              )}
-              {row?.mainBottomLine && (
-                <line
-                  class="retro-terminal-graph-line"
-                  x1={GRAPH_MAIN_X}
-                  y1={mid}
-                  x2={GRAPH_MAIN_X}
-                  y2={GRAPH_ROW_H}
-                  stroke="#7a7160"
-                />
-              )}
-              {row?.mainOrb && (
-                <circle
-                  class="retro-terminal-graph-orb retro-terminal-graph-orb--main"
-                  cx={GRAPH_MAIN_X}
-                  cy={mid}
-                  r="4"
-                />
-              )}
-              {lanes.map((lane, laneIndex) => {
-                const cell = row?.lanes[laneIndex];
-                if (!cell) return null;
-                const x = laneX(laneIndex);
-                const color = BRANCH_COLORS[lane];
-                return (
-                  <g>
-                    {cell.topLine && (
-                      <line
-                        class="retro-terminal-graph-line"
-                        x1={x}
-                        y1="0"
-                        x2={x}
-                        y2={mid}
-                        stroke={color}
-                      />
-                    )}
-                    {cell.bottomLine && (
-                      <line
-                        class="retro-terminal-graph-line"
-                        x1={x}
-                        y1={mid}
-                        x2={x}
-                        y2={GRAPH_ROW_H}
-                        stroke={color}
-                      />
-                    )}
-                    {cell.topSprout && (
-                      <path
-                        class="retro-terminal-graph-line"
-                        d={`M ${GRAPH_MAIN_X} ${mid} C ${GRAPH_MAIN_X + 6} ${mid - 1}, ${x - 8} 1, ${x} 0`}
-                        stroke={color}
-                      />
-                    )}
-                    {cell.topMerge && (
-                      <path
-                        class="retro-terminal-graph-line"
-                        d={`M ${x} ${mid} C ${x - 8} ${mid - 1}, ${GRAPH_MAIN_X + 6} 1, ${GRAPH_MAIN_X} 0`}
-                        stroke={color}
-                      />
-                    )}
-                    {cell.laneOrb && (
-                      <circle
-                        class="retro-terminal-graph-orb"
-                        cx={x}
-                        cy={mid}
-                        r="4"
-                        fill={color}
-                      />
-                    )}
-                  </g>
-                );
-              })}
-            </svg>
-            <span class="retro-terminal-hash">{shortHash(post.slug)}</span>
-            <span class="retro-terminal-date">
-              {formatIsoDate(post.publishedAt)}
-            </span>
-            {branch && (
-              <span
-                class="retro-terminal-refs"
-                style={`color:${BRANCH_COLORS[branch]}`}
-              >{`(${branch})`}</span>
+            {row?.mainTopLine && (
+              <line
+                class="retro-terminal-graph-line"
+                x1={GRAPH_MAIN_X}
+                y1="0"
+                x2={GRAPH_MAIN_X}
+                y2={mid}
+                stroke="#7a7160"
+              />
             )}
-            <span class="retro-terminal-msg">{post.title}</span>
-          </a>
-        );
-      })
-    }
+            {row?.mainBottomLine && (
+              <line
+                class="retro-terminal-graph-line"
+                x1={GRAPH_MAIN_X}
+                y1={mid}
+                x2={GRAPH_MAIN_X}
+                y2={GRAPH_ROW_H}
+                stroke="#7a7160"
+              />
+            )}
+            {row?.mainOrb && (
+              <circle
+                class="retro-terminal-graph-orb retro-terminal-graph-orb--main"
+                cx={GRAPH_MAIN_X}
+                cy={mid}
+                r="4"
+              />
+            )}
+            {lanes.map((lane, laneIndex) => {
+              const cell = row?.lanes[laneIndex];
+              if (!cell) return null;
+              const x = laneX(laneIndex);
+              const color = BRANCH_COLORS[lane];
+              return (
+                <g>
+                  {cell.topLine && (
+                    <line
+                      class="retro-terminal-graph-line"
+                      x1={x}
+                      y1="0"
+                      x2={x}
+                      y2={mid}
+                      stroke={color}
+                    />
+                  )}
+                  {cell.bottomLine && (
+                    <line
+                      class="retro-terminal-graph-line"
+                      x1={x}
+                      y1={mid}
+                      x2={x}
+                      y2={GRAPH_ROW_H}
+                      stroke={color}
+                    />
+                  )}
+                  {cell.topSprout && (
+                    <path
+                      class="retro-terminal-graph-line"
+                      d={`M ${GRAPH_MAIN_X} ${mid} C ${GRAPH_MAIN_X + 6} ${mid - 1}, ${x - 8} 1, ${x} 0`}
+                      stroke={color}
+                    />
+                  )}
+                  {cell.topMerge && (
+                    <path
+                      class="retro-terminal-graph-line"
+                      d={`M ${x} ${mid} C ${x - 8} ${mid - 1}, ${GRAPH_MAIN_X + 6} 1, ${GRAPH_MAIN_X} 0`}
+                      stroke={color}
+                    />
+                  )}
+                  {cell.laneOrb && (
+                    <circle
+                      class="retro-terminal-graph-orb"
+                      cx={x}
+                      cy={mid}
+                      r="4"
+                      fill={color}
+                    />
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+          <span class="retro-terminal-hash">{shortHash(post.slug)}</span>
+          <span class="retro-terminal-date">
+            {formatIsoDate(post.publishedAt)}
+          </span>
+          {branch && (
+            <span
+              class="retro-terminal-refs"
+              style={`color:${BRANCH_COLORS[branch]}`}
+            >{`(${branch})`}</span>
+          )}
+          <span class="retro-terminal-msg">{post.title}</span>
+        </a>
+      );
+    })}
   </div>
 </div>

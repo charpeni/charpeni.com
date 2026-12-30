@@ -21,21 +21,19 @@ const commands = PACKAGE_MANAGERS.map((manager) => ({
   data-package-manager
 >
   <legend class="sr-only">Package manager</legend>
-  {
-    commands.map(({ manager, command }, index) => (
-      <label>
-        <input
-          class="sr-only"
-          type="radio"
-          name={`package-manager-${name}`}
-          value={manager}
-          checked={index === 0}
-          data-command={command}
-        />
-        <span>{manager}</span>
-      </label>
-    ))
-  }
+  {commands.map(({ manager, command }, index) => (
+    <label>
+      <input
+        class="sr-only"
+        type="radio"
+        name={`package-manager-${name}`}
+        value={manager}
+        checked={index === 0}
+        data-command={command}
+      />
+      <span>{manager}</span>
+    </label>
+  ))}
   <div class="code-block">
     <pre aria-live="polite"><code data-package-command>{commands[0].command}</code></pre>
     <button

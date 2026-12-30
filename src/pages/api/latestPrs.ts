@@ -104,15 +104,12 @@ export const GET: APIRoute = async ({ request }) => {
   }
 
   const xml = await response.text();
-  const result = jsonResponse(
-    { prs: parseFeed(xml) } satisfies LatestPrs,
-    {
-      headers: {
-        'Cache-Control':
-          'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
-      },
+  const result = jsonResponse({ prs: parseFeed(xml) } satisfies LatestPrs, {
+    headers: {
+      'Cache-Control':
+        'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400',
     },
-  );
+  });
   if (cache) {
     try {
       await cache.put(cacheKey, result.clone());

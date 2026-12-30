@@ -1,10 +1,10 @@
 ---
+import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
 import LegalWindowContent from '@/components/desktop/LegalWindowContent.astro';
 import PostActions from '@/components/desktop/PostActions.astro';
 import ProjectIcons from '@/components/desktop/ProjectIcons.astro';
 import TermLog from '@/components/desktop/TermLog.astro';
 import Window from '@/components/desktop/Window.astro';
-import GithubTimeline from '@/components/desktop/GithubTimeline.astro';
 import { ghMonths, githubProfile } from '@/utils/githubProfile';
 import { shortHash } from '@/utils/graph';
 import { getResponsiveImage } from '@/utils/postMeta';
@@ -94,7 +94,8 @@ const termFitW = termFitWidth(posts);
     <canvas
       class="retro-terminal-wallpaper"
       aria-hidden="true"
-      data-months={JSON.stringify(ghMonths(githubProfile))}></canvas>
+      data-months={JSON.stringify(ghMonths(githubProfile))}
+    ></canvas>
     <div class="retro-terminal-crt" aria-hidden="true"></div>
 
     <button
@@ -116,13 +117,12 @@ const termFitW = termFitWidth(posts);
         />
       </span>
       <span class="retro-terminal-profile-toggle-copy">
-        <strong>Nicolas Charpentier</strong><span
-          >Staff Software Engineer</span
-        >
+        <strong>Nicolas Charpentier</strong>
+        <span>Staff Software Engineer</span>
       </span>
-      <span class="retro-terminal-profile-toggle-label" data-profile-label
-        >About [+]</span
-      >
+      <span class="retro-terminal-profile-toggle-label" data-profile-label>
+        About [+]
+      </span>
     </button>
 
     <div
@@ -153,8 +153,9 @@ const termFitW = termFitWidth(posts);
         <a
           class="retro-terminal-profile-email"
           href="mailto:blog@nicolascharpentier.com"
-          >&lt;blog@nicolascharpentier.com&gt;</a
         >
+          &lt;blog@nicolascharpentier.com&gt;
+        </a>
       </div>
       <div class="retro-terminal-profile-role">
         Staff Software Engineer — frontend infrastructure &amp; developer
@@ -164,37 +165,64 @@ const termFitW = termFitWidth(posts);
         TypeScript · React Native · React · GraphQL · CI/CD
       </div>
       <div class="retro-terminal-profile-current">
-        Currently @ <a
+        Currently @{' '}
+        <a
           href="https://shortcut.com"
           target="_blank"
-          rel="noopener noreferrer">Shortcut</a
-        > — <a href="https://korey.ai" target="_blank" rel="noopener noreferrer"
-          >Korey.ai</a
-        > · open source enthusiast
+          rel="noopener noreferrer"
+        >
+          Shortcut
+        </a>{' '}
+        —{' '}
+        <a href="https://korey.ai" target="_blank" rel="noopener noreferrer">
+          Korey.ai
+        </a>{' '}
+        · open source enthusiast
       </div>
       <div class="retro-terminal-profile-links">
         <a
           href="https://github.com/charpeni"
           target="_blank"
-          rel="noopener noreferrer">github.com/charpeni</a
-        > · <a
+          rel="noopener noreferrer"
+        >
+          github.com/charpeni
+        </a>{' '}
+        ·{' '}
+        <a
           href="https://www.linkedin.com/in/charpeni/"
           target="_blank"
-          rel="noopener noreferrer">linkedin.com/in/charpeni</a
-        > · <a
+          rel="noopener noreferrer"
+        >
+          linkedin.com/in/charpeni
+        </a>{' '}
+        ·{' '}
+        <a
           href="https://x.com/charpeni_"
           target="_blank"
-          rel="noopener noreferrer">x.com/charpeni_</a
-        > · <a
+          rel="noopener noreferrer"
+        >
+          x.com/charpeni_
+        </a>{' '}
+        ·{' '}
+        <a
           href="https://bsky.app/profile/charpeni.bsky.social"
           target="_blank"
-          rel="noopener noreferrer">bsky.app/charpeni.bsky.social</a
-        > · <a href="/blog/rss.xml" target="_blank" rel="noopener noreferrer"
-          >rss</a
-        > · <a href="https://prs.charpeni.com" data-open-prs>latest PRs</a> · <a
-          href="/contributions"
-          data-open-github>contributions</a
+          rel="noopener noreferrer"
         >
+          bsky.app/charpeni.bsky.social
+        </a>{' '}
+        ·{' '}
+        <a href="/blog/rss.xml" target="_blank" rel="noopener noreferrer">
+          rss
+        </a>{' '}
+        ·{' '}
+        <a href="https://prs.charpeni.com" data-open-prs>
+          latest PRs
+        </a>{' '}
+        ·{' '}
+        <a href="/contributions" data-open-github>
+          contributions
+        </a>
       </div>
     </aside>
 
@@ -202,17 +230,21 @@ const termFitW = termFitWidth(posts);
 
     <footer class="retro-terminal-footer">
       <div class="retro-terminal-footer-links">
-        <a href="/contact" data-open-legal="contact">Contact</a>
+        <a href="/contact" data-open-legal="contact">
+          Contact
+        </a>
         <span aria-hidden="true">|</span>
-        <a href="/disclaimer" data-open-legal="disclaimer">Disclaimer</a>
+        <a href="/disclaimer" data-open-legal="disclaimer">
+          Disclaimer
+        </a>
         <span aria-hidden="true">|</span>
-        <a href="/privacy-policy" data-open-legal="privacy-policy"
-          >Privacy Policy</a
-        >
+        <a href="/privacy-policy" data-open-legal="privacy-policy">
+          Privacy Policy
+        </a>
         <span aria-hidden="true">|</span>
-        <a href="/blog/rss.xml" target="_blank" rel="noopener noreferrer"
-          >RSS Feed</a
-        >
+        <a href="/blog/rss.xml" target="_blank" rel="noopener noreferrer">
+          RSS Feed
+        </a>
       </div>
       <div>© 2021-present Nicolas Charpentier. All Rights Reserved.</div>
     </footer>
@@ -232,136 +264,129 @@ const termFitW = termFitWidth(posts);
           titleTag={focused === 'term' ? 'h1' : 'h2'}
         />
         <div class="retro-terminal-status" slot="status">
-          <span class="retro-terminal-status-desktop"
-            ><b>{logPosts.length}</b> commits · branch <b data-status-branch
-              >{branchOf(logPosts[cursor] ?? { tags: [] }) ?? 'main'}</b
-            > · cursor <b data-cursor-display
-              >{String(cursor + 1).padStart(2, '0')}</b
-            >/{String(logPosts.length).padStart(2, '0')}</span
-          >
-          <span class="retro-terminal-status-phone"
-            ><b>{logPosts.length}</b> posts · <b data-status-selected
-              >{cursor + 1}</b
-            > selected</span
-          >
-          <span class="retro-terminal-status-hint"
-            >↑/↓ move · enter show · dbl-click open · F6 switch · drag ◢ to
-            resize</span
-          >
+          <span class="retro-terminal-status-desktop">
+            <b>{logPosts.length}</b> commits · branch{' '}
+            <b data-status-branch>
+              {branchOf(logPosts[cursor] ?? { tags: [] }) ?? 'main'}
+            </b>{' '}
+            · cursor{' '}
+            <b data-cursor-display>{String(cursor + 1).padStart(2, '0')}</b>/
+            {String(logPosts.length).padStart(2, '0')}
+          </span>
+          <span class="retro-terminal-status-phone">
+            <b>{logPosts.length}</b> posts ·{' '}
+            <b data-status-selected>{cursor + 1}</b> selected
+          </span>
+          <span class="retro-terminal-status-hint">
+            ↑/↓ move · enter show · dbl-click open · F6 switch · drag ◢ to
+            resize
+          </span>
         </div>
       </Window>
     </div>
 
-    {
-      focused === 'show' && post && (
-        <Window id={`show:${post.slug}`} title={windowTitle(`show:${post.slug}`, posts)} active>
-          <div class="retro-terminal-show-scroll">
-            <div class="retro-terminal-show-header">
-              <div class="retro-terminal-show-meta">
-                {showMetaBefore}
-                <a href="mailto:blog@nicolascharpentier.com">
-                  blog@nicolascharpentier.com
-                </a>
-                {showMetaAfter}
-              </div>
-              <PostActions slug={post.slug} />
-            </div>
-            <slot name="article" />
-            <slot name="comments" />
-          </div>
-          {/* Matches the client-built status in desktopManager's openShow(). */}
-          <div class="retro-terminal-status" slot="status">
-            <span>
-              branch{' '}
-              <b>{showBranch ? `refs/heads/${showBranch}` : 'main'}</b>
-            </span>
-            <span
-              class="retro-terminal-status-hint"
-              data-show-status-hint
-              aria-live="polite"
-            >
-              c copy markdown · esc close
-            </span>
-          </div>
-        </Window>
-      )
-    }
-
-    {
-      legalVariant && (
-        <Window
-          id={legalWinId(legalVariant)}
-          title={windowTitle(legalWinId(legalVariant), posts)}
-          active
-        >
-          <LegalWindowContent variant={legalVariant} />
-          <div class="retro-terminal-status" slot="status">
-            <span>
-              <b>{legalVariant}</b>
-            </span>
-            <span class="retro-terminal-status-hint">
-              esc close · drag ◢ to resize
-            </span>
-          </div>
-        </Window>
-      )
-    }
-
-    {
-      focused === 'github' && (
-        <Window id="github" title={windowTitle('github', posts)} active>
-          <GithubTimeline />
-          <div class="retro-terminal-status" slot="status">
-            <span>
-              <b>contributions</b> · by year
-            </span>
-            <span class="retro-terminal-status-hint">
-              esc close · drag ◢ to resize
-            </span>
-          </div>
-        </Window>
-      )
-    }
-
-    {
-      focused === 'not-found' && (
-        <Window id="not-found" title={windowTitle('not-found', posts)} active>
-          <div class="retro-terminal-legal-window">
-            <h1 class="retro-terminal-legal-title">404 / PATH NOT FOUND</h1>
-            <div class="retro-terminal-legal-content">
-              <p
-                class="retro-terminal-not-found-command"
-                data-not-found-command
-              >
-                $ archive-agent resolve {notFoundPath}
-              </p>
-              <p>
-                <strong>fatal:</strong> pathspec '<span
-                  data-not-found-path>{notFoundPath}</span>' did not match any
-                file known to the archive.
-              </p>
-              <p>The object may have moved, or it never existed.</p>
-              {/* Also for AI agents, which read the HTML. */}
-              <p>
-                <strong>hint:</strong> every post is in <a href="/llms.txt"
-                  >/llms.txt</a>, <a href="/sitemap-index.xml"
-                  >/sitemap-index.xml</a> and <a href="/blog/rss.xml"
-                  >/blog/rss.xml</a>.
-              </p>
-              <a href="/" class="retro-terminal-not-found-link">
-                cd / <span aria-hidden="true">→</span>
+    {focused === 'show' && post && (
+      <Window
+        id={`show:${post.slug}`}
+        title={windowTitle(`show:${post.slug}`, posts)}
+        active
+      >
+        <div class="retro-terminal-show-scroll">
+          <div class="retro-terminal-show-header">
+            <div class="retro-terminal-show-meta">
+              {showMetaBefore}
+              <a href="mailto:blog@nicolascharpentier.com">
+                blog@nicolascharpentier.com
               </a>
+              {showMetaAfter}
             </div>
+            <PostActions slug={post.slug} />
           </div>
-          <div class="retro-terminal-status" slot="status">
-            <span>process exited with code 404</span>
-            <span class="retro-terminal-status-hint">
-              esc close · drag ◢ to resize
-            </span>
+          <slot name="article" />
+          <slot name="comments" />
+        </div>
+        {/* Matches the client-built status in desktopManager's openShow(). */}
+        <div class="retro-terminal-status" slot="status">
+          <span>
+            branch <b>{showBranch ? `refs/heads/${showBranch}` : 'main'}</b>
+          </span>
+          <span
+            class="retro-terminal-status-hint"
+            data-show-status-hint
+            aria-live="polite"
+          >
+            c copy markdown · esc close
+          </span>
+        </div>
+      </Window>
+    )}
+
+    {legalVariant && (
+      <Window
+        id={legalWinId(legalVariant)}
+        title={windowTitle(legalWinId(legalVariant), posts)}
+        active
+      >
+        <LegalWindowContent variant={legalVariant} />
+        <div class="retro-terminal-status" slot="status">
+          <span>
+            <b>{legalVariant}</b>
+          </span>
+          <span class="retro-terminal-status-hint">
+            esc close · drag ◢ to resize
+          </span>
+        </div>
+      </Window>
+    )}
+
+    {focused === 'github' && (
+      <Window id="github" title={windowTitle('github', posts)} active>
+        <GithubTimeline />
+        <div class="retro-terminal-status" slot="status">
+          <span>
+            <b>contributions</b> · by year
+          </span>
+          <span class="retro-terminal-status-hint">
+            esc close · drag ◢ to resize
+          </span>
+        </div>
+      </Window>
+    )}
+
+    {focused === 'not-found' && (
+      <Window id="not-found" title={windowTitle('not-found', posts)} active>
+        <div class="retro-terminal-legal-window">
+          <h1 class="retro-terminal-legal-title">404 / PATH NOT FOUND</h1>
+          <div class="retro-terminal-legal-content">
+            <p class="retro-terminal-not-found-command" data-not-found-command>
+              $ archive-agent resolve {notFoundPath}
+            </p>
+            <p>
+              <strong>fatal:</strong> pathspec '
+              <span data-not-found-path>{notFoundPath}</span>' did not match any
+              file known to the archive.
+            </p>
+            <p>The object may have moved, or it never existed.</p>
+            {/* Also for AI agents, which read the HTML. */}
+            <p>
+              <strong>hint:</strong> every post is in{' '}
+              <a href="/llms.txt">/llms.txt</a>,{' '}
+              <a href="/sitemap-index.xml">/sitemap-index.xml</a> and{' '}
+              <a href="/blog/rss.xml">/blog/rss.xml</a>.
+            </p>
+            <a href="/" class="retro-terminal-not-found-link">
+              cd / <span aria-hidden="true">→</span>
+            </a>
           </div>
-        </Window>
-      )
-    }
+        </div>
+        <div class="retro-terminal-status" slot="status">
+          <span>process exited with code 404</span>
+          <span class="retro-terminal-status-hint">
+            esc close · drag ◢ to resize
+          </span>
+        </div>
+      </Window>
+    )}
 
     {/* A form, so that the switch works without JavaScript: the worker answers
         with the cookie. With it, desktopManager.ts also keeps the place.
@@ -370,8 +395,7 @@ const termFitW = termFitWidth(posts);
       id="reader-mode"
       method="post"
       action={focused === 'not-found' ? '/' : undefined}
-    >
-    </form>
+    ></form>
     <button
       class="retro-toggle retro-toggle--retro retro-terminal-exit"
       aria-label="Switch to reader mode"
@@ -382,7 +406,6 @@ const termFitW = termFitWidth(posts);
     >
       <span class="retro-toggle-dot"></span>READER MODE
     </button>
-
   </div>
 
   {/*
@@ -401,4 +424,3 @@ const termFitW = termFitWidth(posts);
     import '@/scripts/desktopManager';
   </script>
 </div>
-

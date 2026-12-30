@@ -2,9 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 
 import type { SandpackEditorProps } from '@/components/mdx/SandpackEditor';
 
-const SandpackEditor = lazy(
-  () => import('@/components/mdx/SandpackEditor'),
-);
+const SandpackEditor = lazy(() => import('@/components/mdx/SandpackEditor'));
 
 /**
  * Viewport-gated wrapper around SandpackEditor.

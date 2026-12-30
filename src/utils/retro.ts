@@ -8,9 +8,9 @@ import {
   termVerticalGeom,
 } from './windowGeometry';
 
+import type { TermInsets, WinGeom } from './windowGeometry';
 import type { BranchTag } from '@/utils/graph';
 import type { TermPost } from '@/utils/postMeta';
-import type { TermInsets, WinGeom } from './windowGeometry';
 
 // Re-export the pure geometry module so existing importers of '@/utils/retro'
 // keep working (the manager pulls both geometry and terminal-domain helpers
@@ -32,12 +32,16 @@ export const STORAGE_KEY = 'retro-terminal-state:v1';
 export const AGENT_INTRO_SEEN_KEY = 'retro-terminal-agent-intro-seen:v1';
 
 /** The pages at `/${variant}` that open in a window of their own. */
-export const LEGAL_VARIANTS = ['disclaimer', 'privacy-policy', 'contact'] as const;
+export const LEGAL_VARIANTS = [
+  'disclaimer',
+  'privacy-policy',
+  'contact',
+] as const;
 export type LegalWindowVariant = (typeof LEGAL_VARIANTS)[number];
 export const LEGAL_TITLES: Record<LegalWindowVariant, string> = {
-  'disclaimer': 'Disclaimer',
+  disclaimer: 'Disclaimer',
   'privacy-policy': 'Privacy Policy',
-  'contact': 'Contact',
+  contact: 'Contact',
 };
 export const legalVariantAt = (path: string) =>
   LEGAL_VARIANTS.find((variant) => path === `/${variant}`);
@@ -113,10 +117,7 @@ export function termGeom(
   return { x, y, w, h };
 }
 // --- window titles (RetroTerminal.tsx) ---
-export function windowTitle(
-  id: string,
-  posts: TermPost[],
-): string {
+export function windowTitle(id: string, posts: TermPost[]): string {
   if (id === TERM_ID) return "ssh blog@charpeni.com 'archive agent'";
   if (id === PRS_ID) return 'open https://prs.charpeni.com';
   if (id === GITHUB_ID) return 'gh contributions charpeni --group-by=year';

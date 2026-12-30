@@ -12,5 +12,8 @@ const { art } = Astro.props;
   viewBox={`0 0 ${art.rows[0].length} ${art.rows.length}`}
   shape-rendering="crispEdges"
   aria-hidden="true"
-  >{pixelPaths(art).map(({ fill, d }) => <path {fill} {d} />)}</svg
 >
+  {pixelPaths(art).map(({ fill, d }) => (
+    <path {fill} {d} />
+  ))}
+</svg>

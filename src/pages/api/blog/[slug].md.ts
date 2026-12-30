@@ -1,9 +1,6 @@
 import { getCollection } from 'astro:content';
 
-import {
-  getAbsolutizedSource,
-  markdownResponse,
-} from '@/utils/markdownSource';
+import { getAbsolutizedSource, markdownResponse } from '@/utils/markdownSource';
 
 import type { APIRoute, InferGetStaticPropsType } from 'astro';
 
@@ -26,5 +23,8 @@ export async function getStaticPaths() {
 type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 export const GET: APIRoute<Props> = async ({ props }) => {
-  return markdownResponse(await getAbsolutizedSource(props.post), props.post.id);
+  return markdownResponse(
+    await getAbsolutizedSource(props.post),
+    props.post.id,
+  );
 };
