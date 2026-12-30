@@ -29,17 +29,12 @@ export function mermaidDiagramId(source: string): string {
   return `mermaid-${digest.slice(0, 12)}`;
 }
 
-type HastNode = {
-  type: string;
-  tagName?: string;
-  value?: string;
-  properties?: Record<string, unknown>;
-  children?: HastNode[];
-};
+type Root = ReturnType<typeof fromHtmlIsomorphic>;
+type Element = Extract<Root['children'][number], { type: 'element' }>;
 
-function textContent(node: HastNode): string {
-  if (node.type === 'text') return node.value ?? '';
-  return (node.children ?? []).map(textContent).join('');
+function textContent(node: Root['children'][number]): string {
+  if (node.type === 'text') return node.value;
+  return node.type === 'element' ? node.children.map(textContent).join('') : '';
 }
 
 /**
@@ -48,39 +43,38 @@ function textContent(node: HastNode): string {
  * code. A missing SVG fails the build rather than shipping the raw source.
  */
 export function rehypeMermaid() {
-  return (tree: unknown) => {
-    visit(
-      tree as never,
-      'element',
-      (node: HastNode, index: number | undefined, parent?: HastNode) => {
-        if (node.tagName !== 'pre' || !parent || index === undefined) return;
-        const code = node.children?.find((child) => child.tagName === 'code');
-        const className = code?.properties?.className;
-        if (
-          !code ||
-          !Array.isArray(className) ||
-          !className.includes('language-mermaid')
-        ) {
-          return;
-        }
+  return (tree: Root) => {
+    visit(tree, 'element', (node, index, parent) => {
+      if (node.tagName !== 'pre' || !parent || index === undefined) return;
+      const code = node.children.find(
+        (child) => child.type === 'element' && child.tagName === 'code',
+      );
+      const className =
+        code?.type === 'element' ? code.properties.className : undefined;
+      if (
+        !code ||
+        !Array.isArray(className) ||
+        !className.includes('language-mermaid')
+      ) {
+        return;
+      }
 
-        const id = mermaidDiagramId(textContent(code));
-        const file = `${MERMAID_DIR}${id}.svg`;
-        if (!existsSync(file)) {
-          throw new Error(
-            `No pre-rendered SVG for Mermaid diagram ${id}. Run \`node scripts/generateMermaidDiagrams.ts\` and commit src/data/mermaid/.`,
-          );
-        }
+      const id = mermaidDiagramId(textContent(code));
+      const file = `${MERMAID_DIR}${id}.svg`;
+      if (!existsSync(file)) {
+        throw new Error(
+          `No pre-rendered SVG for Mermaid diagram ${id}. Run \`node scripts/generateMermaidDiagrams.ts\` and commit src/data/mermaid/.`,
+        );
+      }
 
-        parent.children![index] = {
-          type: 'element',
-          tagName: 'figure',
-          properties: { className: ['mermaid-diagram'] },
-          children: fromHtmlIsomorphic(readFileSync(file, 'utf8'), {
-            fragment: true,
-          }).children as HastNode[],
-        };
-      },
-    );
+      parent.children[index] = {
+        type: 'element',
+        tagName: 'figure',
+        properties: { className: ['mermaid-diagram'] },
+        children: fromHtmlIsomorphic(readFileSync(file, 'utf8'), {
+          fragment: true,
+        }).children as Element['children'],
+      };
+    });
   };
 }

@@ -30,6 +30,8 @@ import path from 'node:path';
 
 import { MERMAID_DIR, mermaidDiagramId } from '../src/lib/mermaidDiagrams.ts';
 
+import type mermaidApi from 'mermaid';
+
 const ROOT = process.cwd();
 const POSTS_DIR = path.join(ROOT, 'posts');
 
@@ -84,11 +86,7 @@ for (const [id, { source, file }] of diagrams) {
           return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
         };
         const { mermaid } = window as unknown as {
-          mermaid: {
-            initialize(config: object): void;
-            detectType(source: string): string;
-            render(id: string, source: string): Promise<{ svg: string }>;
-          };
+          mermaid: typeof mermaidApi;
         };
         mermaid.initialize({
           startOnLoad: false,

@@ -1,6 +1,8 @@
 ---
 import { getResponsiveImage } from '@/utils/postMeta';
 
+import type { HTMLAttributes } from 'astro/types';
+
 /**
  * Replaces next/image inside MDX bodies. Renders the original public/ asset
  * as `src` (the canonical, published URL) with a WebP `srcset` generated at
@@ -9,13 +11,9 @@ import { getResponsiveImage } from '@/utils/postMeta';
  * known, the terminal mode wraps it in the retro image frame per the old
  * TerminalImage. Animated/unknown assets fall back to the plain original.
  */
-type Props = {
+type Props = Omit<HTMLAttributes<'img'>, 'src' | 'style'> & {
   src: string;
-  alt?: string;
-  width?: number | string;
-  height?: number | string;
   style?: Record<string, string>;
-  [key: string]: unknown;
 };
 
 const { src, alt = '', width, height, style, ...rest } = Astro.props;

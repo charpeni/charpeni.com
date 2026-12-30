@@ -22,21 +22,23 @@ import sharp from 'sharp';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
-import { shortHash } from '../src/utils/graph.ts';
+import { isBranchTag, shortHash } from '../src/utils/graph.ts';
 import { buildCard } from './ogTerminalCard.ts';
+
+import type { Post } from '../src/utils/postMeta.ts';
+import type { CardLine } from './ogTerminalCard.ts';
+
+/** What the script reads, before anything has checked it. */
+type Frontmatter = Partial<
+  Pick<Post['data'], 'title' | 'image' | 'ogImage' | 'publishedAt' | 'tags'>
+>;
 
 /**
  * Minimal frontmatter reader for the fields this script needs — gray-matter
  * left the dependency tree with the Next.js build pipeline.
  */
 function matter(source: string): {
-  data: {
-    title?: string;
-    image?: string;
-    ogImage?: string;
-    publishedAt?: string;
-    tags?: string[];
-  };
+  data: Frontmatter;
   body: string;
 } {
   const match = source.match(/^---\n([\s\S]*?)\n---([\s\S]*)$/);
@@ -96,29 +98,18 @@ const ROOT = process.cwd();
 const POSTS_DIR = path.join(ROOT, 'posts');
 const IMAGES_DIR = path.join(ROOT, 'public', 'static', 'images');
 
-// Mirrors utils/retro.ts — branch tags name a thread, the rest are topics.
-const BRANCH_TAGS = new Set([
-  'graphql',
-  'homelab',
-  'react-native',
-  'typescript',
-  'javascript',
-  'react',
-  'tooling',
-]);
-
 async function generateForPost(
   slug: string,
-  data: { title: string; publishedAt?: string; tags?: string[] },
+  data: Frontmatter & Pick<Post['data'], 'title'>,
   body: string,
 ): Promise<void> {
   const outDir = path.join(IMAGES_DIR, slug);
   const outPath = path.join(outDir, 'og.png');
   const hash = shortHash(slug);
   const stats = readingTime(body);
-  const branch = data.tags?.find((t) => BRANCH_TAGS.has(t));
+  const branch = data.tags?.find((t) => isBranchTag(t));
 
-  const metaLines: { label?: string; value: string; accent?: boolean }[] = [
+  const metaLines: CardLine[] = [
     { label: 'commit ', value: hash, accent: true },
     { label: 'Author: ', value: 'Nicolas Charpentier <blog@nicolascharpentier.com>' },
   ];

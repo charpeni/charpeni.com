@@ -12,6 +12,6 @@
   "contentMappers": [
     { "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }
   ],
-  "include": [".astro/types.d.ts", "src/**/*", "tests/**/*"],
+  "include": [".astro/types.d.ts", "scripts/**/*", "src/**/*", "tests/**/*"],
   "exclude": ["dist", "node_modules"]
 }
